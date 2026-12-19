@@ -4,8 +4,34 @@ import '../core.js';
 const {
   createMessage, MAX_TEXT, splitText, layoutMetrics, fitsText, stepIndex, resolveMode, balancedLines,
   defaultData, changePhrases, addUniquePhrase, validateData, loadData, saveData, STORAGE_KEY,
-  createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport
+  createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport,
+  advanceMarquee, screenTapAction, landscapeSize
 } = globalThis.DisplayCore;
+
+test('跑馬燈捲出後等待兩秒並從頭循環', () => {
+  let state = advanceMarquee({ offset: -90, remaining: 0 }, 100, 400, 100, 50, 2);
+  assert.deepEqual(state, { offset: -100, remaining: 2000 });
+  state = advanceMarquee(state, 1999, 400, 100, 50, 2);
+  assert.deepEqual(state, { offset: -100, remaining: 1 });
+  assert.deepEqual(advanceMarquee(state, 1, 400, 100, 50, 2), { offset: 400, remaining: 0 });
+});
+test('螢幕點擊依模式與左右位置判定，直向採橫向尺寸', () => {
+  assert.equal(screenTapAction('segments', 199, 400), 'previous');
+  assert.equal(screenTapAction('segments', 200, 400), 'next');
+  assert.equal(screenTapAction('marquee', 1, 400), 'pause');
+  assert.deepEqual(landscapeSize(400, 800), { width: 800, height: 400, rotated: true });
+  assert.deepEqual(landscapeSize(800, 400), { width: 800, height: 400, rotated: false });
+});
+test('裝置設定只重置一次並保留常用句', () => {
+  const old = { version: 3, phrases: ['保留句'], settings: { mode: 'large', size: 4, speed: 4, theme: 'light' } };
+  const map = new Map([[STORAGE_KEY, JSON.stringify(old)]]);
+  const storage = { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) };
+  const first = loadData(storage);
+  assert.deepEqual(first.settings, { mode: 'marquee', size: 6, speed: 2, theme: 'dark' });
+  assert.deepEqual(first.phrases, ['保留句']);
+  first.settings.speed = 3; saveData(storage, first);
+  assert.equal(loadData(storage).settings.speed, 3);
+});
 
 test('快速新增保留輸入並處理空白、重複與上限', () => {
   const phrases = ['甲'];
@@ -47,7 +73,7 @@ test('模式、字級與頁碼邊界', () => {
 });
 test('固定字級不隨 5、20、60 字改變，長句自動分段', () => {
   for (const size of [4, 5, 6, 8, 10]) {
-    const settings = { ...defaultData().settings, size };
+    const settings = { ...defaultData().settings, mode: 'large', size };
     const states = [5, 20, 60].map(n => openDisplay(createDisplayState(), createMessage('字'.repeat(n)), settings, 400, 800));
     assert.deepEqual(states.map(s => s.metrics.font), Array(3).fill(Math.floor(400 * .92 / size)));
     assert.equal(states[0].mode, 'static');
@@ -83,11 +109,12 @@ test('舊設定遷移保留常用句並寫回新格式', () => {
   assert.equal(migrated.version, 3);
   assert.deepEqual(migrated.phrases, old.phrases);
   assert.equal(migrated.settings.size, 6);
-  assert.equal(migrated.settings.speed, 2.5);
+  assert.equal(migrated.settings.speed, 2);
+  assert.equal(validateData(old).settings.speed, 2.5);
   assert.deepEqual(JSON.parse(map.get(STORAGE_KEY)), migrated);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 50, speed: 20 } }).settings.size, 10);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 150, speed: 200 } }).settings.speed, 3);
-  assert.deepEqual(defaultData().settings, { mode: 'large', size: 6, speed: 2.5, theme: 'dark' });
+  assert.deepEqual(defaultData().settings, { mode: 'marquee', size: 6, speed: 2, theme: 'dark' });
   assert.throws(() => validateData({ ...migrated, settings: { ...migrated.settings, speed: 2.3 } }));
 });
 test('可用寬含安全邊距，直向特大每行四字並平衡換行', () => {
@@ -99,7 +126,7 @@ test('可用寬含安全邊距，直向特大每行四字並平衡換行', () =>
 });
 test('橫向依實際寬高計算容量並保留完整文字', () => {
   const text = '一二三四五六七八九十'.repeat(6);
-  const state = openDisplay(createDisplayState(), createMessage(text), defaultData().settings, 800, 400);
+  const state = openDisplay(createDisplayState(), createMessage(text), { ...defaultData().settings, mode: 'large' }, 800, 400);
   assert.equal(state.metrics.font, 122);
   assert.equal(state.metrics.lines, 2);
   assert.equal(state.metrics.capacity, 12);
@@ -107,7 +134,7 @@ test('橫向依實際寬高計算容量並保留完整文字', () => {
   assert.equal(state.parts.join(''), text);
 });
 test('四個旋轉方向重算排版並保留閱讀位置', () => {
-  const settings = defaultData().settings;
+  const settings = { ...defaultData().settings, mode: 'large' };
   let state = openDisplay(createDisplayState(), createMessage('字'.repeat(300)), settings, 400, 800);
   state = goToSegment(state, 2);
   const position = state.position;

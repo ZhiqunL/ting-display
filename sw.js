@@ -10,7 +10,10 @@ const FILES = ['./', './index.html', './style.css', './version.js', './app.js', 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(
     FILES.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' }))
-  )).then(() => self.skipWaiting()));
+  )));
+});
+self.addEventListener('message', event => {
+  if (event.data?.type === 'ACTIVATE_UPDATE') event.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key =>

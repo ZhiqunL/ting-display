@@ -61,6 +61,8 @@ summary { cursor: pointer; font-weight: 700; font-size: 1.15rem; }
 .settings input[type=range] { width: 100%; }
 output { font-weight: 400; }
 #notice { min-height: 1.5em; color: #754400; }
+#quick-notice { color: #176c5e; }
+#update-app { margin-top: 8px; font-weight: 700; }
 footer { font-size: .85rem; text-align: center; margin-top: 16px; }
 dialog { width: min(94vw, 600px); max-height: 90vh; overflow: auto; color: #183631; }
 dialog::backdrop { background: #102b24aa; }
@@ -70,7 +72,9 @@ dialog::backdrop { background: #102b24aa; }
 .edit-item .row { gap: 6px; }
 .edit-item button { padding: .3rem .65rem; }
 #display { position: fixed; inset: 0; z-index: 5; background: #000; }
-#stage { position: absolute; inset: 0; overflow: hidden; background: #000; color: #fff; }
+#stage { position: absolute; inset: 0; overflow: hidden; background: #000; color: #fff; touch-action: none; user-select: none; }
+/* 直向且無法鎖定方向時，將整個展示區旋轉為橫向。 */
+#display.landscape-fallback #stage { inset: auto; top: 50%; left: 50%; width: 100vh; height: 100vw; width: 100dvh; height: 100dvw; transform: translate(-50%, -50%) rotate(90deg); }
 #stage.light { background: #fff; color: #000; }
 #stage.yellow { background: #000; color: #ffec00; }
 #viewport { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; justify-content: center; overflow: hidden; transform-origin: center; }

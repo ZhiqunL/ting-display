@@ -16,10 +16,11 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  * 輸出：新的資料陣列或驗證錯誤。注意：操作不直接修改原陣列。
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'large', size: 6, speed: 2.5, theme: 'dark' });
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'marquee', size: 6, speed: 2, theme: 'dark' });
+const SETTINGS_REVISION = 1;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
-  return { version: 3, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
+  return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
 }
 function validPhrase(s) {
   return typeof s === 'string' && !!s.trim() && s.length <= MAX_TEXT;
@@ -63,18 +64,38 @@ function validateData(data) {
     ? FONT_LEVELS.reduce((best, n) => Math.abs(n - 600 / s.size) < Math.abs(best - 600 / s.size) ? n : best)
     : s.size;
   const speed = data.version === 1 ? Math.max(1, Math.min(5, Math.round(s.speed / 62 * 2) / 2)) : s.speed;
-  return { version: 3, phrases: [...data.phrases], settings: { mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed, theme: s.theme } };
+  return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: [...data.phrases], settings: { mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed, theme: s.theme } };
 }
 function loadData(storage) {
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return defaultData();
     const parsed = JSON.parse(raw), current = validateData(parsed);
-    if (parsed.version !== current.version) {
+    // 此版只重置一次設定，保留常用句。匯入備份仍由使用者決定設定。
+    if (parsed.settingsRevision !== SETTINGS_REVISION) current.settings = { ...DEFAULT_SETTINGS };
+    if (parsed.version !== current.version || parsed.settingsRevision !== SETTINGS_REVISION) {
       try { storage.setItem(STORAGE_KEY, JSON.stringify(current)); } catch {}
     }
     return current;
   } catch { return defaultData(); }
+}
+
+// 跑馬燈完整捲出後等待兩秒，暫停時由呈現模塊停止推進。
+function advanceMarquee(state, elapsed, areaWidth, textWidth, font, speed) {
+  if (state.remaining > 0) {
+    const remaining = Math.max(0, state.remaining - elapsed);
+    return remaining ? { ...state, remaining } : { offset: areaWidth, remaining: 0 };
+  }
+  const offset = state.offset - elapsed * font * speed / 1000;
+  return offset <= -textWidth ? { offset: -textWidth, remaining: 2000 } : { offset, remaining: 0 };
+}
+function screenTapAction(mode, x, width) {
+  if (mode === 'marquee') return 'pause';
+  return x < width / 2 ? 'previous' : 'next';
+}
+// 直向裝置使用橫向邏輯尺寸，畫面呈現時再旋轉展示區。
+function landscapeSize(width, height) {
+  return { width: Math.max(width, height), height: Math.min(width, height), rotated: height > width };
 }
 function saveData(storage, data) {
   storage.setItem(STORAGE_KEY, JSON.stringify(validateData(data)));
@@ -231,7 +252,7 @@ const localTransport = Object.freeze({
 });
 globalThis.DisplayCore = Object.freeze({
   MAX_TEXT, FONT_LEVELS, DEFAULT_SETTINGS, STORAGE_KEY, createMessage, defaultData, validPhrase,
-  changePhrases, addUniquePhrase, validateData, loadData, saveData, layoutMetrics, lineCount, balancedLines, fitsText, splitText,
+  changePhrases, addUniquePhrase, validateData, loadData, saveData, advanceMarquee, screenTapAction, landscapeSize, layoutMetrics, lineCount, balancedLines, fitsText, splitText,
   resolveMode, stepIndex, createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport
 });
 })();

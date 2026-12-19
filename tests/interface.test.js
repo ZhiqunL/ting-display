@@ -20,6 +20,7 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
     showModal() { this.open = true; }
     close() { this.open = false; }
     focus() {}
+    getBoundingClientRect() { return { left: 0, top: 0, width: 400, height: 800 }; }
     click() { const event = { stopPropagation() { this.stopped = true; } }; this.onclick?.(event); this.listeners.click?.(event); }
   }
   const elements = new Map(), values = new Map();
@@ -34,17 +35,23 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   globalThis.window = { addEventListener() {} };
   globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   globalThis.innerWidth = 400; globalThis.innerHeight = 800;
-  let registered = false;
-  Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { register() { registered = true; } } }, configurable: true });
-  globalThis.location = { protocol: 'file:', hostname: '' };
+  let registered = false, reloads = 0, controllerChange, activation;
+  const waiting = { postMessage(message) { activation = message.type; } };
+  const registration = { waiting, addEventListener() {} };
+  const worker = { controller: {}, register() { registered = true; return Promise.resolve(registration); },
+    addEventListener(name, fn) { if (name === 'controllerchange') controllerChange = fn; } };
+  Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: worker }, configurable: true });
+  globalThis.location = { protocol: 'https:', hostname: '', reload() { reloads++; } };
   globalThis.confirm = () => true; globalThis.alert = () => {};
   let tick;
   globalThis.requestAnimationFrame = fn => { tick = fn; return 1; }; globalThis.cancelAnimationFrame = () => {};
   await import('../core.js');
   await import('../version.js');
   await import('../app.js');
-  assert.equal(get('app-version').textContent, '版本 1.2.1');
-  assert.equal(registered, false);
+  assert.equal(get('app-version').textContent, '版本 1.3.0');
+  await Promise.resolve();
+  assert.equal(registered, true);
+  assert.equal(get('update-app').hidden, false);
   assert.equal(get('show').disabled, true);
   get('message').value = '  '; get('message').oninput();
   assert.equal(get('quick-add').disabled, true);
@@ -57,21 +64,32 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   get('quick-add').click();
   assert.equal(get('quick-notice').textContent, '已在常用句中。');
   assert.equal(JSON.parse([...values.values()][0]).phrases.filter(p => p === '快速收藏').length, 1);
-  get('message').value = '測試文字'.repeat(20); get('message').oninput();
+  get('mode').value = 'large'; get('mode').listeners.input();
+  let locked = '', unlocked = false;
+  globalThis.screen = { orientation: { async lock(value) { locked = value; }, unlock() { unlocked = true; } } };
+  get('display').requestFullscreen = async () => { document.fullscreenElement = get('display'); };
+  get('message').value = '甲乙丙丁戊己庚辛壬癸'.repeat(8); get('message').oninput();
   assert.equal(get('show').disabled, false);
   get('show').click();
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(locked, 'landscape');
   assert.equal(get('display').hidden, false);
   assert.equal(get('segment-controls').hidden, false);
   const first = get('display-text').textContent;
   get('next').click(); assert.notEqual(get('display-text').textContent, first);
   get('prev').click(); assert.equal(get('display-text').textContent, first);
+  const click = { stopped: false, stopPropagation() { this.stopped = true; } };
+  get('controls').listeners.click(click); assert.equal(click.stopped, true);
+  get('stage').listeners.click({ clientY: 700 }); assert.notEqual(get('display-text').textContent, first);
+  get('stage').listeners.click({ clientY: 100 }); assert.equal(get('display-text').textContent, first);
+  get('stage').listeners.pointerdown({ button: 0, pointerId: 1, clientX: 10, clientY: 100 });
+  await new Promise(resolve => setTimeout(resolve, 520));
+  get('stage').listeners.pointerup();
+  assert.ok(get('stage').classList.contains('controls-hidden'));
+  get('stage').listeners.click({ clientY: 700 }); assert.equal(get('display-text').textContent, first);
   get('rotate').click(); assert.match(get('viewport').style.transform, /rotate\(90deg\)/);
   get('size-plus').click(); assert.equal(get('current-size').textContent, '大');
   get('size-minus').click(); assert.equal(get('current-size').textContent, '中');
-  const click = { stopped: false, stopPropagation() { this.stopped = true; } };
-  get('controls').listeners.click(click); assert.equal(click.stopped, true);
-  get('stage').listeners.click(); assert.ok(get('stage').classList.contains('controls-hidden'));
-  get('stage').listeners.click(); assert.ok(!get('stage').classList.contains('controls-hidden'));
   for (let i = 0; i < 50; i++) get('show').click();
   get('exit').click(); assert.equal(get('display').hidden, true);
   get('manage').click(); get('phrase-input').value = '新增測試句'; get('save-phrase').click();
@@ -86,19 +104,30 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   await get('file').onchange();
   assert.ok(JSON.parse([...values.values()][0]).phrases.includes('新增測試句'));
   get('mode').value = 'marquee'; get('mode').listeners.input();
-  let locked = '', unlocked = false;
-  globalThis.screen = { orientation: { async lock(value) { locked = value; }, unlock() { unlocked = true; } } };
-  get('display').requestFullscreen = async () => { document.fullscreenElement = get('display'); };
+  document.fullscreenElement = null; locked = ''; unlocked = false;
   get('show').click();
   await Promise.resolve(); await Promise.resolve();
   assert.equal(locked, 'landscape');
   tick(100); tick(200);
-  assert.equal(get('display-text').style.transform, 'translateX(384.75px)');
+  assert.equal(get('display-text').style.transform, 'translateX(775.6px)');
+  tick(4300); assert.equal(get('display-text').style.transform, 'translateX(-200px)');
+  tick(5300);
+  get('pause').click(); tick(9000);
+  assert.equal(get('display-text').style.transform, 'translateX(-200px)');
+  get('pause').click(); tick(9100); tick(10099);
+  assert.equal(get('display-text').style.transform, 'translateX(-200px)');
+  tick(10100); assert.equal(get('display-text').style.transform, 'translateX(800px)');
+  get('stage').listeners.click({ clientY: 400 }); assert.equal(get('pause').textContent, '繼續');
+  get('stage').listeners.click({ clientY: 400 }); assert.equal(get('pause').textContent, '暫停');
   get('pause').click(); assert.equal(get('pause').textContent, '繼續');
   get('replay').click(); assert.equal(get('pause').textContent, '暫停');
-  get('faster').click(); assert.equal(get('speed-value').textContent, '3.0 字／秒');
+  get('faster').click(); assert.equal(get('speed-value').textContent, '2.5 字／秒');
   const before = get('display-text').style.transform;
   get('faster').click(); assert.equal(get('display-text').style.transform, before);
   get('exit').click();
   assert.equal(unlocked, true);
+  assert.equal(reloads, 0);
+  globalThis.confirm = () => false; get('update-app').click(); assert.equal(activation, undefined);
+  globalThis.confirm = () => true; get('update-app').click(); assert.equal(activation, 'ACTIVATE_UPDATE');
+  controllerChange(); assert.equal(reloads, 1);
 });

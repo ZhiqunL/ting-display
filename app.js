@@ -7,7 +7,8 @@
 (() => {
 const {
   createMessage, changePhrases, addUniquePhrase, validPhrase, validateData, loadData, saveData,
-  createDisplayState, openDisplay, reflowDisplay, goToSegment, balancedLines, FONT_LEVELS
+  createDisplayState, openDisplay, reflowDisplay, goToSegment, balancedLines, FONT_LEVELS,
+  advanceMarquee, screenTapAction, landscapeSize
 } = globalThis.DisplayCore;
 
 const el = id => document.getElementById(id);
@@ -21,7 +22,7 @@ catch {
 let data = loadData(storage);
 let display = createDisplayState();
 let editing = -1;
-let frame = 0, lastTime = 0, offset = 0, wakeLock = null, controlTimer = 0;
+let frame = 0, lastTime = 0, offset = 0, remaining = 0, wakeLock = null, controlTimer = 0;
 let wakeRequest = 0, orientationRequest = 0, orientationLocked = false;
 let quickNoticeTimer = 0;
 let controlsVisible = true;
@@ -175,10 +176,12 @@ function hideControls() {
 }
 function start(text, source) {
   const message = createMessage(text, source);
-  const next = openDisplay(display, message, data.settings, innerWidth, innerHeight);
+  const size = landscapeSize(innerWidth, innerHeight);
+  const next = openDisplay(display, message, data.settings, size.width, size.height);
   if (next === display) return;
-  display = next; offset = 0; lastTime = 0;
+  display = next; offset = 0; lastTime = 0; remaining = 0;
   el('home').hidden = true; el('display').hidden = false;
+  el('display').classList.toggle('landscape-fallback', size.rotated);
   el('stage').className = data.settings.theme;
   el('pause').textContent = '暫停';
   offset = display.metrics.areaWidth;
@@ -192,7 +195,7 @@ function requestFullscreen() {
   const enter = async () => {
     try {
       if (!document.fullscreenElement && el('display').requestFullscreen) await el('display').requestFullscreen();
-      if (request !== orientationRequest || !display.message || display.mode !== 'marquee' || !document.fullscreenElement) return;
+      if (request !== orientationRequest || !display.message || !document.fullscreenElement) return;
       const orientation = globalThis.screen?.orientation;
       if (!orientation?.lock) return;
       await orientation.lock('landscape');
@@ -240,9 +243,12 @@ function renderDisplay() {
 function animate(time) {
   if (!display.message || display.mode !== 'marquee') return;
   if (!display.paused) {
-    if (lastTime) offset -= Math.min(100, time - lastTime) * display.metrics.font * data.settings.speed / 1000;
     const text = el('display-text');
-    if (offset < -text.scrollWidth) { offset = -text.scrollWidth; display.paused = true; el('pause').textContent = '繼續'; }
+    if (lastTime) {
+      const next = advanceMarquee({ offset, remaining }, Math.max(0, time - lastTime),
+        display.metrics.areaWidth, text.scrollWidth, display.metrics.font, data.settings.speed);
+      offset = next.offset; remaining = next.remaining;
+    }
     text.style.transform = 'translateX(' + offset + 'px)';
   }
   lastTime = time; frame = requestAnimationFrame(animate);
@@ -252,7 +258,7 @@ el('pause').onclick = () => {
   el('pause').textContent = display.paused ? '繼續' : '暫停';
 };
 el('replay').onclick = () => {
-  offset = display.metrics.areaWidth; lastTime = 0; display.paused = false; el('pause').textContent = '暫停';
+  offset = display.metrics.areaWidth; remaining = 0; lastTime = 0; display.paused = false; el('pause').textContent = '暫停';
 };
 function adjustSpeed(delta) {
   data.settings.speed = Math.max(1, Math.min(5, data.settings.speed + delta));
@@ -270,7 +276,9 @@ function reconfigure(rotation = display.rotation) {
   if (!display.message) return;
   const old = display.metrics;
   const travelled = display.mode === 'marquee' ? (old.areaWidth - offset) / old.font : 0;
-  display = reflowDisplay(display, data.settings, innerWidth, innerHeight, rotation);
+  const size = landscapeSize(innerWidth, innerHeight);
+  el('display').classList.toggle('landscape-fallback', size.rotated);
+  display = reflowDisplay(display, data.settings, size.width, size.height, rotation);
   if (display.mode === 'marquee') offset = display.metrics.areaWidth - travelled * display.metrics.font;
   lastTime = 0;
   renderDisplay();
@@ -283,13 +291,38 @@ function adjustSize(delta) {
 }
 el('size-minus').onclick = () => adjustSize(1);
 el('size-plus').onclick = () => adjustSize(-1);
-el('stage').addEventListener('click', () => controlsVisible ? hideControls() : showControls());
+// 觸控模塊。長按切換控制列，短按依展示模式執行，避免長按後再觸發點擊。
+let pressTimer = 0, press = null, suppressClick = false;
+function toggleControls() { controlsVisible ? hideControls() : showControls(); }
+function cancelPress() { clearTimeout(pressTimer); press = null; }
+el('stage').addEventListener('pointerdown', event => {
+  if (!display.message || (event.button !== undefined && event.button !== 0)) return;
+  cancelPress(); suppressClick = false;
+  press = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  pressTimer = setTimeout(() => { suppressClick = true; toggleControls(); }, 500);
+});
+el('stage').addEventListener('pointermove', event => {
+  if (press && press.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) cancelPress();
+});
+for (const name of ['pointerup', 'pointercancel', 'pointerleave']) el('stage').addEventListener(name, cancelPress);
+el('stage').addEventListener('contextmenu', event => event.preventDefault());
+el('stage').addEventListener('click', event => {
+  if (!display.message) return;
+  if (suppressClick) { suppressClick = false; return; }
+  const rect = el('stage').getBoundingClientRect();
+  const rotated = landscapeSize(innerWidth, innerHeight).rotated;
+  const x = rotated ? event.clientY - rect.top : event.clientX - rect.left;
+  const action = screenTapAction(display.mode, x, display.metrics.areaWidth);
+  if (action === 'pause') el('pause').onclick();
+  else step(action === 'previous' ? -1 : 1);
+});
 for (const id of ['controls', 'segment-controls']) {
+  el(id).addEventListener('pointerdown', event => event.stopPropagation());
   el(id).addEventListener('click', event => { event.stopPropagation(); if (display.message) showControls(); });
 }
 function exitDisplay() {
   if (!display.message) return;
-  display = createDisplayState(); cancelAnimationFrame(frame); clearTimeout(controlTimer);
+  display = createDisplayState(); cancelAnimationFrame(frame); clearTimeout(controlTimer); cancelPress();
   releaseOrientation();
   el('display').hidden = true; el('home').hidden = false;
   releaseWakeLock();
@@ -308,9 +341,33 @@ window.addEventListener('resize', () => reconfigure());
 el('app-version').textContent = '版本 ' + globalThis.APP_VERSION;
 renderPhrases(); renderSettings(); updateInput();
 
-// 離線快取模塊。輸入為目前頁面位置，輸出為同目錄的服務工作者註冊。
-// 需要 HTTPS 或 localhost；註冊失敗時基本展示仍可使用。
+// 更新模塊。新版完成安裝後由使用者確認啟用，展示期間保留目前畫面。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const worker = navigator.serviceWorker;
+  let waiting = null, requested = false, activatedElsewhere = false;
+  const offer = (registration, candidate = null) => {
+    const available = registration.waiting || candidate;
+    if (!available) return;
+    waiting = available; el('update-app').hidden = false;
+  };
+  el('update-app').onclick = () => {
+    if (display.message || !confirm('確定更新並重新載入頁面？')) return;
+    if (activatedElsewhere) { location.reload(); return; }
+    if (waiting) { requested = true; waiting.postMessage({ type: 'ACTIVATE_UPDATE' }); }
+  };
+  const wasControlled = !!worker.controller;
+  worker.addEventListener?.('controllerchange', () => {
+    if (requested) { location.reload(); return; }
+    if (wasControlled) { activatedElsewhere = true; el('update-app').hidden = false; }
+  });
+  worker.register('./sw.js').then(registration => {
+    offer(registration);
+    registration.addEventListener('updatefound', () => {
+      const installing = registration.installing;
+      installing?.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && (worker.controller || registration.active)) offer(registration, installing);
+      });
+    });
+  }).catch(() => {});
 }
 })();

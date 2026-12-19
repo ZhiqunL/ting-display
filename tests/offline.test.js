@@ -67,6 +67,10 @@ test('服務工作者安裝、更新與離線讀取流程模擬', async () => {
   await caches.open('ting-display-v0-' + scope);
   await caches.open('other-app');
   await lifecycle('install');
+  assert.equal(skipped, false);
+  let activation;
+  handlers.message({ data: { type: 'ACTIVATE_UPDATE' }, waitUntil(p) { activation = p; } });
+  await activation;
   assert.ok(skipped);
   assert.ok(stores.has('ting-display-' + pkg.version + '-' + scope));
   assert.deepEqual(requests.sort(), files.map(f => new URL(f, scope).href).sort());
