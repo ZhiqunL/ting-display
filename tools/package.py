@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE = ROOT / "release"
 FILES = [
-    "index.html", "style.css", "app.js", "core.js", "sw.js", "manifest.webmanifest",
+    "index.html", "style.css", "version.js", "app.js", "core.js", "sw.js", "manifest.webmanifest",
     "icon-192.png", "icon-512.png", ".gitignore", "package.json", "README.md", "CHANGELOG.md",
     "TEST-REPORT.md", "tests/core.test.js", "tests/interface.test.js",
     "tests/offline.test.js", "tools/serve.py", "tools/make-icons.py", "tools/package.py",

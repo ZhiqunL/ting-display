@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import vm from 'node:vm';
 
-const files = ['./', './index.html', './style.css', './app.js', './core.js',
+const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 test('子路徑靜態伺服器提供所有 PWA 資源', async () => {
@@ -50,7 +50,15 @@ test('服務工作者安裝、更新與離線讀取流程模擬', async () => {
     skipWaiting: async () => { skipped = true; }, clients: { claim: async () => { claimed = true; } }
   };
   const fetchMock = async () => { if (!online) throw Error('offline'); return 'network'; };
-  vm.runInNewContext(await readFile('sw.js', 'utf8'), { self, caches, URL, Request: RequestMock, fetch: fetchMock });
+  const versionSource = await readFile('version.js', 'utf8');
+  const context = vm.createContext({ self, caches, URL, Request: RequestMock, fetch: fetchMock });
+  context.importScripts = path => {
+    assert.equal(path, './version.js');
+    vm.runInContext(versionSource, context);
+  };
+  vm.runInContext(await readFile('sw.js', 'utf8'), context);
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+  assert.equal(context.APP_VERSION, pkg.version);
   async function lifecycle(name) {
     let promise;
     handlers[name]({ waitUntil(p) { promise = p; } });
@@ -60,6 +68,7 @@ test('服務工作者安裝、更新與離線讀取流程模擬', async () => {
   await caches.open('other-app');
   await lifecycle('install');
   assert.ok(skipped);
+  assert.ok(stores.has('ting-display-' + pkg.version + '-' + scope));
   assert.deepEqual(requests.sort(), files.map(f => new URL(f, scope).href).sort());
   await lifecycle('activate');
   assert.ok(claimed);

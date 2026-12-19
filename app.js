@@ -6,7 +6,7 @@
  */
 (() => {
 const {
-  createMessage, changePhrases, validPhrase, validateData, loadData, saveData,
+  createMessage, changePhrases, addUniquePhrase, validPhrase, validateData, loadData, saveData,
   createDisplayState, openDisplay, reflowDisplay, goToSegment, balancedLines, FONT_LEVELS
 } = globalThis.DisplayCore;
 
@@ -23,6 +23,7 @@ let display = createDisplayState();
 let editing = -1;
 let frame = 0, lastTime = 0, offset = 0, wakeLock = null, controlTimer = 0;
 let wakeRequest = 0, orientationRequest = 0, orientationLocked = false;
+let quickNoticeTimer = 0;
 let controlsVisible = true;
 const sizeNames = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
 
@@ -117,7 +118,25 @@ el('file').onchange = async () => {
     renderPhrases(); renderSettings(); notice('備份已匯入。');
   } catch (error) { notice('匯入失敗。' + error.message); }
 };
-function updateInput() { el('show').disabled = !createMessage(el('message').value); }
+function updateInput() {
+  const disabled = !createMessage(el('message').value);
+  el('show').disabled = disabled; el('quick-add').disabled = disabled;
+}
+function quickNotice(message) {
+  el('quick-notice').textContent = message;
+  clearTimeout(quickNoticeTimer);
+  quickNoticeTimer = setTimeout(() => { el('quick-notice').textContent = ''; }, 3000);
+}
+el('quick-add').onclick = () => {
+  const result = addUniquePhrase(data.phrases, el('message').value);
+  if (result.status === 'empty') return;
+  if (result.status === 'duplicate') { quickNotice('已在常用句中。'); return; }
+  if (result.status === 'full') { quickNotice('常用句已達 200 筆上限。'); return; }
+  const updated = { ...data, phrases: result.phrases };
+  try { saveData(storage, updated); }
+  catch { quickNotice('無法儲存常用句，請檢查瀏覽器儲存空間。'); return; }
+  data = updated; renderPhrases(); quickNotice('已新增至常用句。');
+};
 el('message').oninput = updateInput;
 el('show').onclick = () => start(el('message').value, 'typed');
 el('clear').onclick = () => {
@@ -286,6 +305,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'ArrowRight') step(1);
 });
 window.addEventListener('resize', () => reconfigure());
+el('app-version').textContent = '版本 ' + globalThis.APP_VERSION;
 renderPhrases(); renderSettings(); updateInput();
 
 // 離線快取模塊。輸入為目前頁面位置，輸出為同目錄的服務工作者註冊。

@@ -24,6 +24,13 @@ function defaultData() {
 function validPhrase(s) {
   return typeof s === 'string' && !!s.trim() && s.length <= MAX_TEXT;
 }
+// 快速新增保留原始輸入，回傳結果供畫面顯示提示。
+function addUniquePhrase(phrases, text) {
+  if (!validPhrase(text)) return { status: 'empty', phrases };
+  if (phrases.includes(text)) return { status: 'duplicate', phrases };
+  if (phrases.length >= 200) return { status: 'full', phrases };
+  return { status: 'added', phrases: [...phrases, text] };
+}
 function changePhrases(phrases, action, index, value) {
   const next = [...phrases];
   if (action === 'add' && validPhrase(value) && next.length < 200) next.push(value);
@@ -224,7 +231,7 @@ const localTransport = Object.freeze({
 });
 globalThis.DisplayCore = Object.freeze({
   MAX_TEXT, FONT_LEVELS, DEFAULT_SETTINGS, STORAGE_KEY, createMessage, defaultData, validPhrase,
-  changePhrases, validateData, loadData, saveData, layoutMetrics, lineCount, balancedLines, fitsText, splitText,
+  changePhrases, addUniquePhrase, validateData, loadData, saveData, layoutMetrics, lineCount, balancedLines, fitsText, splitText,
   resolveMode, stepIndex, createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport
 });
 })();

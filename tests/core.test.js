@@ -3,9 +3,20 @@ import assert from 'node:assert/strict';
 import '../core.js';
 const {
   createMessage, MAX_TEXT, splitText, layoutMetrics, fitsText, stepIndex, resolveMode, balancedLines,
-  defaultData, changePhrases, validateData, loadData, saveData, STORAGE_KEY,
+  defaultData, changePhrases, addUniquePhrase, validateData, loadData, saveData, STORAGE_KEY,
   createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport
 } = globalThis.DisplayCore;
+
+test('快速新增保留輸入並處理空白、重複與上限', () => {
+  const phrases = ['甲'];
+  assert.equal(addUniquePhrase(phrases, '  \n').status, 'empty');
+  assert.equal(addUniquePhrase(phrases, '甲').status, 'duplicate');
+  assert.deepEqual(addUniquePhrase(phrases, ' 乙 ').phrases, ['甲', ' 乙 ']);
+  assert.deepEqual(phrases, ['甲']);
+  const full = Array.from({ length: 200 }, (_, i) => String(i));
+  assert.equal(addUniquePhrase(full, '新句').status, 'full');
+  assert.equal(addUniquePhrase(full, '0').status, 'duplicate');
+});
 
 test('空白與超長輸入拒絕，數字、標點與換行保留', () => {
   for (const value of ['', '  \n', '字'.repeat(MAX_TEXT + 1)]) assert.equal(createMessage(value), null);
