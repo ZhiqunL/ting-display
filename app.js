@@ -4,13 +4,21 @@
  * 輸入：本機資料與展示狀態。輸出：畫面更新與使用者事件。
  * 注意：文字一律以 textContent 呈現；展示結束時釋放亮屏鎖。
  */
-import {
+(() => {
+const {
   createMessage, changePhrases, validPhrase, validateData, loadData, saveData,
-  createDisplayState, openDisplay, stepIndex, fitFont, DEFAULT_SETTINGS
-} from './core.js';
+  createDisplayState, openDisplay, reflowDisplay, stepIndex
+} = globalThis.DisplayCore;
 
 const el = id => document.getElementById(id);
-let data = loadData(localStorage);
+// 部分瀏覽器限制本機檔案的儲存功能，無法使用時仍保留當次展示。
+let storage;
+try { storage = globalThis.localStorage; storage.getItem('ting-display-v1'); }
+catch {
+  const memory = new Map();
+  storage = { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) };
+}
+let data = loadData(storage);
 let display = createDisplayState();
 let editing = -1;
 let frame = 0, lastTime = 0, offset = 0, wakeLock = null, controlTimer = 0;
@@ -18,7 +26,7 @@ let wakeRequest = 0;
 
 function notice(message) { el('notice').textContent = message; }
 function persist() {
-  try { saveData(localStorage, data); return true; }
+  try { saveData(storage, data); return true; }
   catch { notice('無法儲存資料。請檢查瀏覽器儲存空間並先匯出備份。'); return false; }
 }
 function button(label, action, disabled = false) {
@@ -79,8 +87,9 @@ el('delete-all').onclick = () => {
 };
 function renderSettings() {
   for (const key of ['mode', 'theme', 'size', 'speed']) el(key).value = data.settings[key];
-  el('size-value').textContent = data.settings.size + '%';
-  el('speed-value').textContent = data.settings.speed + ' 像素／秒';
+  const labels = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
+  el('size-value').textContent = labels[data.settings.size] + '（每行約 ' + data.settings.size + ' 字）';
+  el('speed-value').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
 }
 for (const key of ['mode', 'theme', 'size', 'speed']) {
   el(key).addEventListener('input', () => {
@@ -103,7 +112,7 @@ el('file').onchange = async () => {
     const incoming = validateData(JSON.parse(await file.text()));
     if (!confirm('匯入會取代目前的常用句與設定，確定繼續？')) return;
     // 儲存成功後才替換畫面資料，避免匯入失敗造成遺失。
-    saveData(localStorage, incoming); data = incoming;
+    saveData(storage, incoming); data = incoming;
     renderPhrases(); renderSettings(); notice('備份已匯入。');
   } catch (error) { notice('匯入失敗。' + error.message); }
 };
@@ -148,6 +157,7 @@ function start(text, source) {
   display = next; offset = 0; lastTime = 0;
   el('home').hidden = true; el('display').hidden = false;
   el('stage').className = data.settings.theme;
+  el('stage').classList.toggle('segmented', display.mode === 'segments');
   el('segment-controls').hidden = display.mode !== 'segments';
   el('marquee-controls').hidden = display.mode !== 'marquee';
   el('viewport').classList.toggle('marquee', display.mode === 'marquee');
@@ -170,34 +180,24 @@ function renderDisplay() {
   el('next').disabled = display.index >= display.parts.length - 1;
   const box = el('viewport');
   text.style.transform = '';
+  text.style.fontSize = display.metrics.font + 'px';
   if (display.mode === 'marquee') {
     text.textContent = display.message.text.replace(/[\r\n]+/g, ' ');
-    text.style.fontSize = Math.max(12, Math.floor(box.clientHeight * .66 * data.settings.size / 100)) + 'px';
     offset = box.clientWidth; lastTime = 0;
     cancelAnimationFrame(frame); frame = requestAnimationFrame(animate);
     return;
   }
-  const width = box.clientWidth, height = box.clientHeight;
-  if (!width || !height) return;
-  const size = fitFont(n => {
-    text.style.fontSize = n + 'px';
-    return { width: text.scrollWidth, height: text.scrollHeight };
-  }, width, height, data.settings.size);
-  text.style.fontSize = size + 'px';
-  // 明確選擇靜態且文字過長時仍提供完整的分段閱讀。
-  if (text.scrollHeight > height || text.scrollWidth > width) {
-    if (display.mode === 'static') {
-      display = createDisplayState();
-      const previous = createMessage(text.textContent, 'typed');
-      display = openDisplay(display, previous, { ...data.settings, mode: 'segments' }, innerWidth, innerHeight);
-      el('segment-controls').hidden = false; renderDisplay();
-    }
+  // 實際排版超出預估時，轉為分段，不縮小字級。
+  if (display.mode === 'static' && (text.scrollHeight > box.clientHeight || text.scrollWidth > box.clientWidth)) {
+    display = openDisplay(createDisplayState(), display.message, { ...data.settings, mode: 'segments' }, innerWidth, innerHeight);
+    el('stage').classList.toggle('segmented', true);
+    el('segment-controls').hidden = false; renderDisplay();
   }
 }
 function animate(time) {
   if (!display.message || display.mode !== 'marquee') return;
   if (!display.paused) {
-    if (lastTime) offset -= Math.min(100, time - lastTime) * data.settings.speed / 1000;
+    if (lastTime) offset -= Math.min(100, time - lastTime) * display.metrics.font * data.settings.speed / 1000;
     const text = el('display-text');
     if (offset < -text.scrollWidth) { offset = -text.scrollWidth; display.paused = true; el('pause').textContent = '繼續'; }
     text.style.transform = 'translateX(' + offset + 'px)';
@@ -212,11 +212,11 @@ el('replay').onclick = () => {
   offset = el('viewport').clientWidth; lastTime = 0; display.paused = false; el('pause').textContent = '暫停';
 };
 function adjustSpeed(delta) {
-  data.settings.speed = Math.max(20, Math.min(200, data.settings.speed + delta));
+  data.settings.speed = Math.max(1, Math.min(5, data.settings.speed + delta));
   persist(); renderSettings();
 }
-el('slower').onclick = () => adjustSpeed(-10);
-el('faster').onclick = () => adjustSpeed(10);
+el('slower').onclick = () => adjustSpeed(-.5);
+el('faster').onclick = () => adjustSpeed(.5);
 function step(delta) {
   if (display.mode !== 'segments') return;
   display.index = stepIndex(display.index, delta, display.parts.length); renderDisplay();
@@ -247,11 +247,20 @@ document.addEventListener('keydown', event => {
   if (event.key === 'ArrowLeft') step(-1);
   if (event.key === 'ArrowRight') step(1);
 });
-window.addEventListener('resize', renderDisplay);
+window.addEventListener('resize', () => {
+  if (!display.message) return;
+  display = reflowDisplay(display, data.settings, innerWidth, innerHeight);
+  el('stage').classList.toggle('segmented', display.mode === 'segments');
+  el('segment-controls').hidden = display.mode !== 'segments';
+  el('marquee-controls').hidden = display.mode !== 'marquee';
+  el('viewport').classList.toggle('marquee', display.mode === 'marquee');
+  renderDisplay();
+});
 renderPhrases(); renderSettings(); updateInput();
 
 // 離線快取模塊。輸入為目前頁面位置，輸出為同目錄的服務工作者註冊。
 // 需要 HTTPS 或 localhost；註冊失敗時基本展示仍可使用。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => notice('離線快取無法啟用。'));
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
+})();

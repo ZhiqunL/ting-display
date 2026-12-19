@@ -3,7 +3,7 @@
  * 職責：快取頁面所需資源。輸入：同一範圍的請求。輸出：網頁資源。
  * 注意：更新資源時同步提升版本；只清理本專案範圍的舊快取。
  */
-const CACHE = 'ting-display-v1-' + self.registration.scope;
+const CACHE = 'ting-display-v2-' + self.registration.scope;
 const FILES = ['./', './index.html', './style.css', './app.js', './core.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {

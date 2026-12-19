@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RELEASE = ROOT / "release"
 FILES = [
     "index.html", "style.css", "app.js", "core.js", "sw.js", "manifest.webmanifest",
-    "icon-192.png", "icon-512.png", "package.json", "README.md", "CHANGELOG.md",
+    "icon-192.png", "icon-512.png", ".gitignore", "package.json", "README.md", "CHANGELOG.md",
     "TEST-REPORT.md", "tests/core.test.js", "tests/interface.test.js",
     "tests/offline.test.js", "tools/serve.py", "tools/make-icons.py", "tools/package.py",
 ]
@@ -18,15 +18,16 @@ FILES = [
 
 def package():
     RELEASE.mkdir(exist_ok=True)
+    version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    archive = RELEASE / f"ting-display-1.0.0-{stamp}.zip"
+    archive = RELEASE / f"ting-display-{version}-{stamp}.zip"
     with ZipFile(archive, "w", ZIP_DEFLATED) as output:
         for name in FILES:
             output.write(ROOT / name, name)
     report = RELEASE / f"test-report-{stamp}.md"
     shutil.copyfile(ROOT / "TEST-REPORT.md", report)
     info = {
-        "version": "1.0.0",
+        "version": version,
         "archive": archive.name,
         "bytes": archive.stat().st_size,
         "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
