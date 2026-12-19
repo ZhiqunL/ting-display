@@ -1,0 +1,28 @@
+/*
+ * 離線快取模塊
+ * 職責：快取頁面所需資源。輸入：同一範圍的請求。輸出：網頁資源。
+ * 注意：更新資源時同步提升版本；只清理本專案範圍的舊快取。
+ */
+const CACHE = 'ting-display-v1-' + self.registration.scope;
+const FILES = ['./', './index.html', './style.css', './app.js', './core.js',
+  './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(
+    FILES.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' }))
+  )).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key =>
+    key.startsWith('ting-display-') && key.endsWith(self.registration.scope) && key !== CACHE
+  ).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
+  event.respondWith(caches.open(CACHE).then(async cache => {
+    const cached = await cache.match(event.request, { ignoreSearch: true });
+    if (cached) return cached;
+    if (event.request.mode === 'navigate') return (await cache.match('./index.html')) || fetch(event.request);
+    return fetch(event.request);
+  }));
+});

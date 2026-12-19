@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// 以簡化的畫面物件測試事件連接。實際排版與瀏覽器能力仍需裝置測試。
+test('畫面事件可展示、旋轉、分段並管理本機常用句', async () => {
+  class Element {
+    constructor() {
+      this.value = ''; this.textContent = ''; this.hidden = false; this.children = [];
+      this.style = {}; this.listeners = {}; this.clientWidth = 400; this.clientHeight = 700;
+      this.scrollWidth = 200; this.scrollHeight = 100;
+      const classes = new Set();
+      this.classList = {
+        toggle(name, force) { if (force ?? !classes.has(name)) classes.add(name); else classes.delete(name); },
+        contains: name => classes.has(name)
+      };
+    }
+    addEventListener(name, fn) { this.listeners[name] = fn; }
+    append(...items) { this.children.push(...items); }
+    replaceChildren() { this.children = []; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    focus() {}
+    click() { this.onclick?.(); this.listeners.click?.(); }
+  }
+  const elements = new Map(), values = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  globalThis.document = {
+    getElementById: get, createElement: () => new Element(),
+    addEventListener() {}, fullscreenElement: null
+  };
+  globalThis.window = { addEventListener() {} };
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  globalThis.innerWidth = 400; globalThis.innerHeight = 800;
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+  globalThis.confirm = () => true; globalThis.alert = () => {};
+  globalThis.requestAnimationFrame = () => 1; globalThis.cancelAnimationFrame = () => {};
+  await import('../app.js');
+  assert.equal(get('show').disabled, true);
+  get('message').value = '測試文字'.repeat(20); get('message').oninput();
+  assert.equal(get('show').disabled, false);
+  get('show').click();
+  assert.equal(get('display').hidden, false);
+  assert.equal(get('segment-controls').hidden, false);
+  const first = get('display-text').textContent;
+  get('next').click(); assert.notEqual(get('display-text').textContent, first);
+  get('prev').click(); assert.equal(get('display-text').textContent, first);
+  get('rotate').click(); assert.ok(get('stage').classList.contains('rotated'));
+  for (let i = 0; i < 50; i++) get('show').click();
+  get('exit').click(); assert.equal(get('display').hidden, true);
+  get('manage').click(); get('phrase-input').value = '新增測試句'; get('save-phrase').click();
+  assert.ok(get('phrases').children.some(b => b.textContent === '新增測試句'));
+  const stored = JSON.parse([...values.values()][0]);
+  assert.ok(stored.phrases.includes('新增測試句'));
+  get('phrases').children.at(-1).click();
+  assert.equal(get('display-text').textContent, '新增測試句');
+  get('exit').click(); get('delete-all').click();
+  assert.equal(JSON.parse([...values.values()][0]).phrases.length, 0);
+  get('file').files = [{ size: 100, text: async () => JSON.stringify(stored) }];
+  await get('file').onchange();
+  assert.ok(JSON.parse([...values.values()][0]).phrases.includes('新增測試句'));
+});

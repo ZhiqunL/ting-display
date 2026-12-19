@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import vm from 'node:vm';
+
+const files = ['./', './index.html', './style.css', './app.js', './core.js',
+  './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+
+test('子路徑靜態伺服器提供所有 PWA 資源', async () => {
+  const server = spawn('python', ['tools/serve.py', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const [chunk] = await once(server.stdout, 'data');
+    const base = chunk.toString().trim();
+    assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/ting-display\/$/);
+    for (const file of [...files, './sw.js']) {
+      const response = await fetch(new URL(file, base));
+      assert.equal(response.status, 200, file);
+      assert.ok((await response.arrayBuffer()).byteLength > 0, file);
+    }
+    const manifest = await (await fetch(new URL('./manifest.webmanifest', base))).json();
+    assert.equal(new URL(manifest.start_url, base).href, base);
+    assert.equal(new URL(manifest.scope, base).href, base);
+    for (const icon of manifest.icons) assert.equal((await fetch(new URL(icon.src, base))).status, 200);
+    assert.equal((await fetch(new URL('/index.html', base))).status, 404);
+  } finally { server.kill(); }
+});
+
+test('服務工作者安裝、更新與離線讀取流程模擬', async () => {
+  const scope = 'http://localhost:8000/ting-display/';
+  const handlers = {}, stores = new Map(), requests = [];
+  let claimed = false, skipped = false, online = true;
+  const normalize = request => new URL(typeof request === 'string' ? request : request.url, scope).href;
+  class RequestMock { constructor(url) { this.url = String(url); this.method = 'GET'; } }
+  const caches = {
+    async open(name) {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const store = stores.get(name);
+      return {
+        async addAll(list) { for (const request of list) { requests.push(normalize(request)); store.set(normalize(request), 'cached:' + normalize(request)); } },
+        async match(request) { return store.get(normalize(request)); }
+      };
+    },
+    async keys() { return [...stores.keys()]; },
+    async delete(name) { return stores.delete(name); }
+  };
+  const self = {
+    registration: { scope }, addEventListener: (name, fn) => { handlers[name] = fn; },
+    skipWaiting: async () => { skipped = true; }, clients: { claim: async () => { claimed = true; } }
+  };
+  const fetchMock = async () => { if (!online) throw Error('offline'); return 'network'; };
+  vm.runInNewContext(await readFile('sw.js', 'utf8'), { self, caches, URL, Request: RequestMock, fetch: fetchMock });
+  async function lifecycle(name) {
+    let promise;
+    handlers[name]({ waitUntil(p) { promise = p; } });
+    await promise;
+  }
+  await caches.open('ting-display-v0-' + scope);
+  await caches.open('other-app');
+  await lifecycle('install');
+  assert.ok(skipped);
+  assert.deepEqual(requests.sort(), files.map(f => new URL(f, scope).href).sort());
+  await lifecycle('activate');
+  assert.ok(claimed);
+  assert.ok(!stores.has('ting-display-v0-' + scope));
+  assert.ok(stores.has('other-app'));
+  online = false;
+  for (const file of files) {
+    let result;
+    handlers.fetch({ request: { url: new URL(file, scope).href, method: 'GET' }, respondWith(p) { result = p; } });
+    assert.match(await result, /^cached:/);
+  }
+  let intercepted = false;
+  handlers.fetch({ request: { url: 'https://example.org/', method: 'GET' }, respondWith() { intercepted = true; } });
+  assert.equal(intercepted, false);
+});

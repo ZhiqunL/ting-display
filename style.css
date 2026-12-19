@@ -1,0 +1,89 @@
+/* 畫面呈現模塊。輸入為狀態與使用者操作，輸出為響應式畫面。注意觸控目標大小與高對比。 */
+:root {
+  font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
+  color: #183631;
+  background: #edf3ef;
+  color-scheme: light;
+  line-height: 1.5;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; }
+button, textarea, select, input { font: inherit; }
+button, select { min-height: 44px; }
+button {
+  border: 1px solid #9bafa7;
+  border-radius: 12px;
+  background: #fff;
+  color: #183631;
+  padding: .55rem 1rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #b16b00; outline-offset: 2px; }
+button:disabled { opacity: .48; cursor: default; }
+button.primary { background: #176c5e; color: white; border-color: #176c5e; font-weight: 700; }
+#home { width: min(100%, 760px); margin: auto; padding: max(20px, env(safe-area-inset-top)) 16px 30px; }
+.mast, .heading, .row { display: flex; align-items: center; gap: 12px; }
+.mast { margin: 8px 0 24px; }
+.brand { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; background: #173c38; color: #c9f5da; font-size: 36px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.7rem, 5vw, 2.5rem); line-height: 1.2; }
+h2 { font-size: 1.25rem; }
+.mast p, .hint, footer { color: #49635a; }
+.card, dialog {
+  background: #fff;
+  border: 1px solid #cbd9d1;
+  border-radius: 20px;
+  padding: clamp(16px, 4vw, 26px);
+  box-shadow: 0 3px 12px #173c380b;
+}
+.card { margin-bottom: 14px; }
+.card h2 { margin-bottom: 10px; }
+.heading { justify-content: space-between; }
+.heading h2 { margin: 0; }
+label { display: block; font-weight: 600; }
+textarea, select {
+  width: 100%;
+  border: 1px solid #9bafa7;
+  border-radius: 12px;
+  background: #fbfdfb;
+  color: #183631;
+  padding: 12px;
+}
+textarea { resize: vertical; margin: 8px 0; min-height: 90px; }
+.row { flex-wrap: wrap; margin-top: 8px; }
+.hint { margin: 6px 0 12px; }
+.phrases { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.phrases button { text-align: left; overflow-wrap: anywhere; white-space: pre-wrap; }
+summary { cursor: pointer; font-weight: 700; font-size: 1.15rem; }
+.settings { display: grid; gap: 14px; margin-top: 16px; }
+.settings input[type=range] { width: 100%; }
+output { font-weight: 400; }
+#notice { min-height: 1.5em; color: #754400; }
+footer { font-size: .85rem; text-align: center; margin-top: 16px; }
+dialog { width: min(94vw, 600px); max-height: 90vh; overflow: auto; color: #183631; }
+dialog::backdrop { background: #102b24aa; }
+#edit-list { display: grid; gap: 8px; margin: 16px 0; }
+.edit-item { padding: 10px; border: 1px solid #cbd9d1; border-radius: 12px; }
+.edit-item p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.edit-item .row { gap: 6px; }
+.edit-item button { padding: .3rem .65rem; }
+#display { position: fixed; inset: 0; z-index: 5; background: #000; }
+#stage { position: absolute; inset: 0; overflow: hidden; background: #000; color: #fff; }
+#stage.rotated { transform: rotate(180deg); }
+#stage.light { background: #fff; color: #000; }
+#stage.yellow { background: #000; color: #ffec00; }
+#viewport { position: absolute; inset: 3%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#display-text { white-space: pre-wrap; overflow-wrap: anywhere; text-align: center; line-height: 1.15; font-weight: 700; max-width: 100%; }
+#viewport.marquee { justify-content: flex-start; }
+#viewport.marquee #display-text { white-space: pre; max-width: none; flex: none; will-change: transform; }
+.controls, #show-controls { position: absolute; z-index: 2; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+.controls { display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; width: max-content; max-width: 96%; padding: 8px; border-radius: 16px; background: #19332ce8; color: white; }
+.controls span { display: flex; align-items: center; gap: 5px; }
+.controls button, #show-controls { font-size: .9rem; padding: .4rem .65rem; }
+#stage button { background: #fff; color: #13231e; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .controls { bottom: 5px; padding: 4px; }
+  .controls button { min-height: 36px; }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "聽無來看覓",
+  "short_name": "來看覓",
+  "description": "面對面交談的大字展示工具",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#edf3ef",
+  "theme_color": "#173c38",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
