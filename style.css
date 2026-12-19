@@ -71,23 +71,23 @@ dialog::backdrop { background: #102b24aa; }
 .edit-item button { padding: .3rem .65rem; }
 #display { position: fixed; inset: 0; z-index: 5; background: #000; }
 #stage { position: absolute; inset: 0; overflow: hidden; background: #000; color: #fff; }
-#stage.rotated { transform: rotate(180deg); }
 #stage.light { background: #fff; color: #000; }
 #stage.yellow { background: #000; color: #ffec00; }
-#viewport { position: absolute; inset: 4%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-#stage.segmented #viewport { bottom: calc(4% + 72px); }
-#display-text { white-space: pre-wrap; overflow-wrap: anywhere; text-align: center; line-height: 1.3; letter-spacing: .02em; font-weight: 700; width: 100%; max-width: 100%; }
+#viewport { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; justify-content: center; overflow: hidden; transform-origin: center; }
+#display-text { white-space: pre; text-align: center; line-height: 1.3; font-weight: 700; width: 92%; }
 #viewport.marquee { justify-content: flex-start; }
 #viewport.marquee #display-text { white-space: pre; width: max-content; max-width: none; flex: none; will-change: transform; }
-.controls, #show-controls { position: absolute; z-index: 2; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
-.controls { display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; width: max-content; max-width: 96%; padding: 8px; border-radius: 16px; background: #19332ce8; color: white; }
+.controls { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; width: max-content; max-width: 96%; padding: 8px; border-radius: 16px; background: #19332ce8; color: white; }
 .controls span { display: flex; align-items: center; gap: 5px; }
-.controls button, #show-controls { font-size: .9rem; padding: .4rem .65rem; }
+.controls button { font-size: .9rem; padding: .4rem .65rem; }
 #stage button { background: #fff; color: #13231e; }
-.segment-nav { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 4%; right: 4%; height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.segment-nav { position: absolute; z-index: 2; bottom: max(32px, env(safe-area-inset-bottom)); left: 4%; right: 4%; height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: inherit; }
+.segment-nav span { background: #19332c; color: white; border-radius: 12px; padding: 4px 10px; }
 .segment-nav button { min-height: 56px; min-width: 28%; font-weight: 700; }
-#stage.segmented .controls, #stage.segmented #show-controls { bottom: calc(76px + env(safe-area-inset-bottom)); }
+#stage.controls-hidden .controls { visibility: hidden; pointer-events: none; }
+#stage.controls-hidden .segment-nav { justify-content: center; pointer-events: none; }
+#stage.controls-hidden .segment-nav button { visibility: hidden; }
 @media (orientation: landscape) and (max-height: 500px) {
-  .controls { bottom: 5px; padding: 4px; }
+  .controls { top: 8px; padding: 4px; }
   .controls button { min-height: 36px; }
 }

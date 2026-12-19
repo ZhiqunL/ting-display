@@ -20,7 +20,7 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
     showModal() { this.open = true; }
     close() { this.open = false; }
     focus() {}
-    click() { this.onclick?.(); this.listeners.click?.(); }
+    click() { const event = { stopPropagation() { this.stopped = true; } }; this.onclick?.(event); this.listeners.click?.(event); }
   }
   const elements = new Map(), values = new Map();
   const get = id => {
@@ -52,7 +52,13 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   const first = get('display-text').textContent;
   get('next').click(); assert.notEqual(get('display-text').textContent, first);
   get('prev').click(); assert.equal(get('display-text').textContent, first);
-  get('rotate').click(); assert.ok(get('stage').classList.contains('rotated'));
+  get('rotate').click(); assert.match(get('viewport').style.transform, /rotate\(90deg\)/);
+  get('size-plus').click(); assert.equal(get('current-size').textContent, '大');
+  get('size-minus').click(); assert.equal(get('current-size').textContent, '中');
+  const click = { stopped: false, stopPropagation() { this.stopped = true; } };
+  get('controls').listeners.click(click); assert.equal(click.stopped, true);
+  get('stage').listeners.click(); assert.ok(get('stage').classList.contains('controls-hidden'));
+  get('stage').listeners.click(); assert.ok(!get('stage').classList.contains('controls-hidden'));
   for (let i = 0; i < 50; i++) get('show').click();
   get('exit').click(); assert.equal(get('display').hidden, true);
   get('manage').click(); get('phrase-input').value = '新增測試句'; get('save-phrase').click();
@@ -67,11 +73,19 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   await get('file').onchange();
   assert.ok(JSON.parse([...values.values()][0]).phrases.includes('新增測試句'));
   get('mode').value = 'marquee'; get('mode').listeners.input();
+  let locked = '', unlocked = false;
+  globalThis.screen = { orientation: { async lock(value) { locked = value; }, unlock() { unlocked = true; } } };
+  get('display').requestFullscreen = async () => { document.fullscreenElement = get('display'); };
   get('show').click();
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(locked, 'landscape');
   tick(100); tick(200);
-  assert.equal(get('display-text').style.transform, 'translateX(383.5px)');
+  assert.equal(get('display-text').style.transform, 'translateX(384.75px)');
   get('pause').click(); assert.equal(get('pause').textContent, '繼續');
   get('replay').click(); assert.equal(get('pause').textContent, '暫停');
   get('faster').click(); assert.equal(get('speed-value').textContent, '3.0 字／秒');
+  const before = get('display-text').style.transform;
+  get('faster').click(); assert.equal(get('display-text').style.transform, before);
   get('exit').click();
+  assert.equal(unlocked, true);
 });

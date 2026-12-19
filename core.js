@@ -16,10 +16,10 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  * 輸出：新的資料陣列或驗證錯誤。注意：操作不直接修改原陣列。
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'auto', size: 6, speed: 2.5, theme: 'dark' });
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'large', size: 6, speed: 2.5, theme: 'dark' });
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
-  return { version: 2, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
+  return { version: 3, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
 }
 function validPhrase(s) {
   return typeof s === 'string' && !!s.trim() && s.length <= MAX_TEXT;
@@ -35,19 +35,20 @@ function changePhrases(phrases, action, index, value) {
   return next;
 }
 function validateData(data) {
-  if (!data || ![1, 2].includes(data.version) || !Array.isArray(data.phrases) ||
+  if (!data || ![1, 2, 3].includes(data.version) || !Array.isArray(data.phrases) ||
       data.phrases.length > 200 || !data.phrases.every(validPhrase) || !data.settings) {
     throw new Error('備份格式不正確。');
   }
   const s = data.settings;
-  if (!['auto', 'static', 'marquee', 'segments'].includes(s.mode) ||
+  const modes = data.version === 3 ? ['large', 'marquee'] : ['auto', 'static', 'marquee', 'segments'];
+  if (!modes.includes(s.mode) ||
       !['dark', 'light', 'yellow'].includes(s.theme) || !Number.isFinite(s.size) || !Number.isFinite(s.speed)) {
     throw new Error('設定格式不正確。');
   }
   if (data.version === 1 && (s.size < 50 || s.size > 150 || s.speed < 20 || s.speed > 200)) {
     throw new Error('舊版設定格式不正確。');
   }
-  if (data.version === 2 && (!FONT_LEVELS.includes(s.size) || s.speed < 1 || s.speed > 5 || s.speed * 2 % 1 !== 0)) {
+  if (data.version >= 2 && (!FONT_LEVELS.includes(s.size) || s.speed < 1 || s.speed > 5 || s.speed * 2 % 1 !== 0)) {
     throw new Error('設定格式不正確。');
   }
   // 舊字體比例以 100% 對應每行 6 字，換算最接近的固定檔位。
@@ -55,14 +56,14 @@ function validateData(data) {
     ? FONT_LEVELS.reduce((best, n) => Math.abs(n - 600 / s.size) < Math.abs(best - 600 / s.size) ? n : best)
     : s.size;
   const speed = data.version === 1 ? Math.max(1, Math.min(5, Math.round(s.speed / 62 * 2) / 2)) : s.speed;
-  return { version: 2, phrases: [...data.phrases], settings: { mode: s.mode, size, speed, theme: s.theme } };
+  return { version: 3, phrases: [...data.phrases], settings: { mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed, theme: s.theme } };
 }
 function loadData(storage) {
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return defaultData();
     const parsed = JSON.parse(raw), current = validateData(parsed);
-    if (parsed.version === 1) {
+    if (parsed.version !== current.version) {
       try { storage.setItem(STORAGE_KEY, JSON.stringify(current)); } catch {}
     }
     return current;
@@ -78,16 +79,35 @@ function saveData(storage, data) {
  * 輸入：文字、尺寸、設定。輸出：純資料，不操作畫面。
  * 注意：切段保留所有字元，優先在標點或空白後切開。
  */
-function layoutMetrics(width, height, size = 6) {
+function layoutMetrics(width, height, size = 6, rotation = 0) {
   const perLine = FONT_LEVELS.includes(size) ? size : 6;
-  const font = Math.max(1, Math.floor(Math.min(width, height) / perLine));
-  const contentWidth = Math.max(1, width * .92);
-  const contentHeight = Math.max(1, height * .92);
-  const segmentHeight = Math.max(font * 1.3, contentHeight - 72);
-  const lines = Math.max(1, Math.floor(segmentHeight / (font * 1.3)));
-  return { font, perLine, contentWidth, contentHeight, segmentHeight, lines, capacity: perLine * lines };
+  const turned = rotation % 180 !== 0;
+  const areaWidth = Math.max(1, turned ? height : width);
+  const areaHeight = Math.max(1, turned ? width : height);
+  const contentWidth = Math.max(1, areaWidth * .92);
+  const contentHeight = Math.max(1, areaHeight * .92);
+  const font = Math.max(1, Math.floor(contentWidth / perLine));
+  const lines = Math.max(1, Math.floor(contentHeight / (font * 1.3)));
+  return { font, perLine, areaWidth, areaHeight, contentWidth, contentHeight,
+    segmentHeight: contentHeight, lines, capacity: perLine * lines };
 }
-// 估算中英文換行與明確換行，保留固定字級。實際畫面另以瀏覽器排版呈現。
+// 將每個原始行平均分配到最少的展示行，避免最後一行只有少數字。
+function balancedLines(text, perLine) {
+  const limit = Math.max(1, Math.floor(perLine));
+  return text.split(/\r\n|\r|\n/u).flatMap(paragraph => {
+    const chars = Array.from(paragraph);
+    if (!chars.length) return [''];
+    const count = Math.ceil(chars.length / limit), base = Math.floor(chars.length / count);
+    const extra = chars.length % count, rows = [];
+    let offset = 0;
+    for (let i = 0; i < count; i++) {
+      const length = base + (i < extra ? 1 : 0);
+      rows.push(chars.slice(offset, offset + length).join('')); offset += length;
+    }
+    return rows;
+  });
+}
+// 依固定每行字數與原始換行計算容量，避免橫向沿用直向尺寸。
 function lineCount(text, width, font) {
   const columns = Math.max(1, width / font);
   let lines = 1, used = 0;
@@ -100,8 +120,7 @@ function lineCount(text, width, font) {
   return lines;
 }
 function fitsText(text, metrics, segmented = false) {
-  const height = segmented ? metrics.segmentHeight : metrics.contentHeight;
-  return lineCount(text, metrics.contentWidth, metrics.font) * metrics.font * 1.3 <= height + .01;
+  return balancedLines(text, metrics.perLine).length <= metrics.lines;
 }
 const sentenceEnd = /[。！？.!?]/u;
 const clauseEnd = /[，、；,;；]/u;
@@ -154,7 +173,7 @@ function splitText(text, limit = 24, metrics = null) {
   return parts;
 }
 function resolveMode(text, mode, metrics = layoutMetrics(400, 800)) {
-  if (mode === 'marquee' || mode === 'segments') return mode;
+  if (mode === 'marquee') return mode;
   return fitsText(text, metrics) ? 'static' : 'segments';
 }
 function stepIndex(index, delta, count) {
@@ -167,25 +186,30 @@ function stepIndex(index, delta, count) {
  * 輸出：展示狀態。注意：計時與畫面由呈現模塊處理。
  */
 function createDisplayState() {
-  return { message: null, mode: 'static', parts: [], index: 0, paused: false, rotated: false };
+  return { message: null, mode: 'static', parts: [], index: 0, position: 0, paused: false, rotation: 0 };
 }
-function openDisplay(state, message, settings, width, height) {
+function openDisplay(state, message, settings, width, height, rotation = 0) {
   if (state.message || !message) return state;
-  const metrics = layoutMetrics(width, height, settings.size);
+  const metrics = layoutMetrics(width, height, settings.size, rotation);
   const mode = resolveMode(message.text, settings.mode, metrics);
-  return { ...createDisplayState(), message, mode, metrics,
+  return { ...createDisplayState(), message, mode, metrics, rotation,
     parts: mode === 'segments' ? splitText(message.text, metrics.capacity, metrics) : [message.text] };
 }
-function reflowDisplay(state, settings, width, height) {
+function reflowDisplay(state, settings, width, height, rotation = state.rotation) {
   if (!state.message) return state;
-  const position = state.parts.slice(0, state.index).reduce((n, part) => n + Array.from(part).length, 0);
-  const next = openDisplay(createDisplayState(), state.message, settings, width, height);
+  const position = state.position;
+  const next = openDisplay(createDisplayState(), state.message, settings, width, height, rotation);
   let consumed = 0;
   for (let i = 0; i < next.parts.length; i++) {
     if (consumed + Array.from(next.parts[i]).length > position) { next.index = i; break; }
     consumed += Array.from(next.parts[i]).length;
   }
-  return { ...next, rotated: state.rotated, paused: state.paused };
+  return { ...next, position, paused: state.paused };
+}
+function goToSegment(state, delta) {
+  if (state.mode !== 'segments') return state;
+  const index = stepIndex(state.index, delta, state.parts.length);
+  return { ...state, index, position: state.parts.slice(0, index).reduce((n, part) => n + Array.from(part).length, 0) };
 }
 
 /*
@@ -200,7 +224,7 @@ const localTransport = Object.freeze({
 });
 globalThis.DisplayCore = Object.freeze({
   MAX_TEXT, FONT_LEVELS, DEFAULT_SETTINGS, STORAGE_KEY, createMessage, defaultData, validPhrase,
-  changePhrases, validateData, loadData, saveData, layoutMetrics, lineCount, fitsText, splitText,
-  resolveMode, stepIndex, createDisplayState, openDisplay, reflowDisplay, localTransport
+  changePhrases, validateData, loadData, saveData, layoutMetrics, lineCount, balancedLines, fitsText, splitText,
+  resolveMode, stepIndex, createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport
 });
 })();

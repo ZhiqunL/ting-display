@@ -31,7 +31,7 @@
     <details class="card" id="settings">
       <summary>展示設定與備份</summary>
       <div class="settings">
-        <label>展示模式 <select id="mode"><option value="auto">自動</option><option value="static">靜態大字</option><option value="marquee">跑馬燈</option><option value="segments">分段展示</option></select></label>
+        <label>展示模式 <select id="mode"><option value="large">大字展示</option><option value="marquee">跑馬燈</option></select></label>
         <label>高對比配色 <select id="theme"><option value="dark">黑底白字</option><option value="light">白底黑字</option><option value="yellow">黑底黃字</option></select></label>
         <label>字體大小
           <select id="size"><option value="4">特大（每行約 4 字）</option><option value="5">大（每行約 5 字）</option><option value="6">中（每行約 6 字）</option><option value="8">小（每行約 8 字）</option><option value="10">特小（每行約 10 字）</option></select>
@@ -57,15 +57,13 @@
       <div id="viewport"><div id="display-text"></div></div>
       <div id="controls" class="controls">
         <button id="exit">返回</button>
-        <button id="rotate">旋轉 180°</button>
-        <span id="marquee-controls" hidden><button id="pause">暫停</button><button id="replay">重播</button><button id="slower">減速</button><button id="faster">加速</button></span>
-        <button id="fullscreen">全螢幕</button>
-        <button id="hide-controls">隱藏控制</button>
+        <button id="rotate">旋轉 90°</button>
+        <span><button id="size-minus" aria-label="縮小字體">字體 −</button><span id="current-size"></span><button id="size-plus" aria-label="放大字體">字體 ＋</button></span>
+        <span id="marquee-controls" hidden><button id="pause">暫停</button><button id="replay">重播</button><button id="slower">速度 −</button><span id="current-speed"></span><button id="faster">速度 ＋</button></span>
       </div>
       <nav id="segment-controls" class="segment-nav" hidden aria-label="段落導航">
         <button id="prev">上一段</button><span id="page-count" aria-live="polite"></span><button id="next">下一段</button>
       </nav>
-      <button id="show-controls" hidden>顯示控制</button>
     </div>
   </section>
   <script defer src="./core.js"></script>

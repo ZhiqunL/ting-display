@@ -7,7 +7,7 @@
 (() => {
 const {
   createMessage, changePhrases, validPhrase, validateData, loadData, saveData,
-  createDisplayState, openDisplay, reflowDisplay, stepIndex
+  createDisplayState, openDisplay, reflowDisplay, goToSegment, balancedLines, FONT_LEVELS
 } = globalThis.DisplayCore;
 
 const el = id => document.getElementById(id);
@@ -22,7 +22,9 @@ let data = loadData(storage);
 let display = createDisplayState();
 let editing = -1;
 let frame = 0, lastTime = 0, offset = 0, wakeLock = null, controlTimer = 0;
-let wakeRequest = 0;
+let wakeRequest = 0, orientationRequest = 0, orientationLocked = false;
+let controlsVisible = true;
+const sizeNames = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
 
 function notice(message) { el('notice').textContent = message; }
 function persist() {
@@ -87,8 +89,7 @@ el('delete-all').onclick = () => {
 };
 function renderSettings() {
   for (const key of ['mode', 'theme', 'size', 'speed']) el(key).value = data.settings[key];
-  const labels = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
-  el('size-value').textContent = labels[data.settings.size] + '（每行約 ' + data.settings.size + ' 字）';
+  el('size-value').textContent = sizeNames[data.settings.size] + '（每行約 ' + data.settings.size + ' 字）';
   el('speed-value').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
 }
 for (const key of ['mode', 'theme', 'size', 'speed']) {
@@ -144,11 +145,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && display.message && !wakeLock) acquireWakeLock();
 });
 function showControls() {
-  el('controls').hidden = false; el('show-controls').hidden = true;
+  controlsVisible = true;
+  el('stage').classList.toggle('controls-hidden', false);
   clearTimeout(controlTimer); controlTimer = setTimeout(hideControls, 5000);
 }
 function hideControls() {
-  el('controls').hidden = true; el('show-controls').hidden = false;
+  controlsVisible = false;
+  el('stage').classList.toggle('controls-hidden', true);
+  clearTimeout(controlTimer);
 }
 function start(text, source) {
   const message = createMessage(text, source);
@@ -157,20 +161,38 @@ function start(text, source) {
   display = next; offset = 0; lastTime = 0;
   el('home').hidden = true; el('display').hidden = false;
   el('stage').className = data.settings.theme;
-  el('stage').classList.toggle('segmented', display.mode === 'segments');
-  el('segment-controls').hidden = display.mode !== 'segments';
-  el('marquee-controls').hidden = display.mode !== 'marquee';
-  el('viewport').classList.toggle('marquee', display.mode === 'marquee');
   el('pause').textContent = '暫停';
+  offset = display.metrics.areaWidth;
   renderDisplay(); showControls(); acquireWakeLock();
+  if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
   // 必須在點擊事件中要求全螢幕；拒絕時仍可使用展示。
   requestFullscreen();
 }
 function requestFullscreen() {
-  if (!document.fullscreenElement && el('display').requestFullscreen) {
-    try { Promise.resolve(el('display').requestFullscreen()).catch(() => {}); } catch {}
+  const request = ++orientationRequest;
+  const enter = async () => {
+    try {
+      if (!document.fullscreenElement && el('display').requestFullscreen) await el('display').requestFullscreen();
+      if (request !== orientationRequest || !display.message || display.mode !== 'marquee' || !document.fullscreenElement) return;
+      const orientation = globalThis.screen?.orientation;
+      if (!orientation?.lock) return;
+      await orientation.lock('landscape');
+      if (request !== orientationRequest || !display.message) { orientation.unlock(); return; }
+      orientationLocked = true;
+    } catch {} // 不支援或拒絕鎖定時維持裝置目前方向。
+  };
+  enter();
+}
+function releaseOrientation() {
+  ++orientationRequest;
+  if (orientationLocked) {
+    try { globalThis.screen?.orientation?.unlock(); } catch {}
+    orientationLocked = false;
   }
 }
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) releaseOrientation();
+});
 function renderDisplay() {
   if (!display.message) return;
   const text = el('display-text');
@@ -179,20 +201,22 @@ function renderDisplay() {
   el('prev').disabled = display.index === 0;
   el('next').disabled = display.index >= display.parts.length - 1;
   const box = el('viewport');
-  text.style.transform = '';
+  box.style.width = display.metrics.areaWidth + 'px';
+  box.style.height = display.metrics.areaHeight + 'px';
+  box.style.transform = 'translate(-50%, -50%) rotate(' + display.rotation + 'deg)';
   text.style.fontSize = display.metrics.font + 'px';
+  el('segment-controls').hidden = display.mode !== 'segments';
+  el('marquee-controls').hidden = display.mode !== 'marquee';
+  box.classList.toggle('marquee', display.mode === 'marquee');
+  el('current-size').textContent = sizeNames[data.settings.size];
+  el('current-speed').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
   if (display.mode === 'marquee') {
     text.textContent = display.message.text.replace(/[\r\n]+/g, ' ');
-    offset = box.clientWidth; lastTime = 0;
-    cancelAnimationFrame(frame); frame = requestAnimationFrame(animate);
+    text.style.transform = 'translateX(' + offset + 'px)';
     return;
   }
-  // 實際排版超出預估時，轉為分段，不縮小字級。
-  if (display.mode === 'static' && (text.scrollHeight > box.clientHeight || text.scrollWidth > box.clientWidth)) {
-    display = openDisplay(createDisplayState(), display.message, { ...data.settings, mode: 'segments' }, innerWidth, innerHeight);
-    el('stage').classList.toggle('segmented', true);
-    el('segment-controls').hidden = false; renderDisplay();
-  }
+  text.style.transform = '';
+  text.textContent = balancedLines(display.parts[display.index] ?? '', display.metrics.perLine).join('\n');
 }
 function animate(time) {
   if (!display.message || display.mode !== 'marquee') return;
@@ -209,31 +233,45 @@ el('pause').onclick = () => {
   el('pause').textContent = display.paused ? '繼續' : '暫停';
 };
 el('replay').onclick = () => {
-  offset = el('viewport').clientWidth; lastTime = 0; display.paused = false; el('pause').textContent = '暫停';
+  offset = display.metrics.areaWidth; lastTime = 0; display.paused = false; el('pause').textContent = '暫停';
 };
 function adjustSpeed(delta) {
   data.settings.speed = Math.max(1, Math.min(5, data.settings.speed + delta));
   persist(); renderSettings();
+  el('current-speed').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
 }
 el('slower').onclick = () => adjustSpeed(-.5);
 el('faster').onclick = () => adjustSpeed(.5);
 function step(delta) {
-  if (display.mode !== 'segments') return;
-  display.index = stepIndex(display.index, delta, display.parts.length); renderDisplay();
+  display = goToSegment(display, delta); renderDisplay();
 }
 el('prev').onclick = () => step(-1);
 el('next').onclick = () => step(1);
-el('rotate').onclick = () => {
-  display.rotated = !display.rotated; el('stage').classList.toggle('rotated', display.rotated);
-};
-el('fullscreen').onclick = requestFullscreen;
-el('hide-controls').onclick = hideControls;
-el('show-controls').onclick = showControls;
-el('viewport').onclick = () => el('controls').hidden ? showControls() : hideControls();
-el('controls').addEventListener('click', showControls);
+function reconfigure(rotation = display.rotation) {
+  if (!display.message) return;
+  const old = display.metrics;
+  const travelled = display.mode === 'marquee' ? (old.areaWidth - offset) / old.font : 0;
+  display = reflowDisplay(display, data.settings, innerWidth, innerHeight, rotation);
+  if (display.mode === 'marquee') offset = display.metrics.areaWidth - travelled * display.metrics.font;
+  lastTime = 0;
+  renderDisplay();
+}
+el('rotate').onclick = () => reconfigure((display.rotation + 90) % 360);
+function adjustSize(delta) {
+  const index = FONT_LEVELS.indexOf(data.settings.size);
+  data.settings.size = FONT_LEVELS[Math.max(0, Math.min(FONT_LEVELS.length - 1, index + delta))];
+  persist(); renderSettings(); reconfigure();
+}
+el('size-minus').onclick = () => adjustSize(1);
+el('size-plus').onclick = () => adjustSize(-1);
+el('stage').addEventListener('click', () => controlsVisible ? hideControls() : showControls());
+for (const id of ['controls', 'segment-controls']) {
+  el(id).addEventListener('click', event => { event.stopPropagation(); if (display.message) showControls(); });
+}
 function exitDisplay() {
   if (!display.message) return;
   display = createDisplayState(); cancelAnimationFrame(frame); clearTimeout(controlTimer);
+  releaseOrientation();
   el('display').hidden = true; el('home').hidden = false;
   releaseWakeLock();
   if (document.fullscreenElement && document.exitFullscreen) {
@@ -247,15 +285,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'ArrowLeft') step(-1);
   if (event.key === 'ArrowRight') step(1);
 });
-window.addEventListener('resize', () => {
-  if (!display.message) return;
-  display = reflowDisplay(display, data.settings, innerWidth, innerHeight);
-  el('stage').classList.toggle('segmented', display.mode === 'segments');
-  el('segment-controls').hidden = display.mode !== 'segments';
-  el('marquee-controls').hidden = display.mode !== 'marquee';
-  el('viewport').classList.toggle('marquee', display.mode === 'marquee');
-  renderDisplay();
-});
+window.addEventListener('resize', () => reconfigure());
 renderPhrases(); renderSettings(); updateInput();
 
 // 離線快取模塊。輸入為目前頁面位置，輸出為同目錄的服務工作者註冊。

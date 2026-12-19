@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../core.js';
 const {
-  createMessage, MAX_TEXT, splitText, layoutMetrics, fitsText, stepIndex, resolveMode,
+  createMessage, MAX_TEXT, splitText, layoutMetrics, fitsText, stepIndex, resolveMode, balancedLines,
   defaultData, changePhrases, validateData, loadData, saveData, STORAGE_KEY,
-  createDisplayState, openDisplay, localTransport
+  createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport
 } = globalThis.DisplayCore;
 
 test('空白與超長輸入拒絕，數字、標點與換行保留', () => {
@@ -23,14 +23,14 @@ test('分段保留所有字元並限制長度', () => {
     }
   }
   assert.deepEqual(splitText('一二三，四五六七八九', 6), ['一二三，', '四五六七八九']);
-  assert.equal(layoutMetrics(0, 0).capacity, 6);
+  assert.ok(layoutMetrics(0, 0).capacity >= 6);
 });
 test('模式、字級與頁碼邊界', () => {
   assert.equal(resolveMode('短句', 'auto'), 'static');
   assert.equal(resolveMode('字'.repeat(60), 'auto'), 'segments');
   assert.equal(resolveMode('字', 'marquee'), 'marquee');
-  assert.equal(layoutMetrics(400, 800, 6).font, 66);
-  assert.equal(layoutMetrics(800, 400, 6).font, 66);
+  assert.equal(layoutMetrics(400, 800, 6).font, 61);
+  assert.equal(layoutMetrics(800, 400, 6).font, 122);
   assert.equal(stepIndex(0, -1, 3), 0);
   assert.equal(stepIndex(2, 1, 3), 2);
 });
@@ -38,7 +38,7 @@ test('固定字級不隨 5、20、60 字改變，長句自動分段', () => {
   for (const size of [4, 5, 6, 8, 10]) {
     const settings = { ...defaultData().settings, size };
     const states = [5, 20, 60].map(n => openDisplay(createDisplayState(), createMessage('字'.repeat(n)), settings, 400, 800));
-    assert.deepEqual(states.map(s => s.metrics.font), Array(3).fill(Math.floor(400 / size)));
+    assert.deepEqual(states.map(s => s.metrics.font), Array(3).fill(Math.floor(400 * .92 / size)));
     assert.equal(states[0].mode, 'static');
     if (size === 6) {
       assert.equal(states[2].mode, 'segments');
@@ -69,15 +69,53 @@ test('舊設定遷移保留常用句並寫回新格式', () => {
   const map = new Map([[STORAGE_KEY, JSON.stringify(old)]]);
   const storage = { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) };
   const migrated = loadData(storage);
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, 3);
   assert.deepEqual(migrated.phrases, old.phrases);
   assert.equal(migrated.settings.size, 6);
   assert.equal(migrated.settings.speed, 2.5);
   assert.deepEqual(JSON.parse(map.get(STORAGE_KEY)), migrated);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 50, speed: 20 } }).settings.size, 10);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 150, speed: 200 } }).settings.speed, 3);
-  assert.deepEqual(defaultData().settings, { mode: 'auto', size: 6, speed: 2.5, theme: 'dark' });
+  assert.deepEqual(defaultData().settings, { mode: 'large', size: 6, speed: 2.5, theme: 'dark' });
   assert.throws(() => validateData({ ...migrated, settings: { ...migrated.settings, speed: 2.3 } }));
+});
+test('可用寬含安全邊距，直向特大每行四字並平衡換行', () => {
+  const m = layoutMetrics(400, 800, 4);
+  assert.equal(m.contentWidth, 368);
+  assert.equal(m.font, 92);
+  assert.deepEqual(balancedLines('一二三四五六七八', 6), ['一二三四', '五六七八']);
+  assert.deepEqual(balancedLines('一二三四\n五六七', 4), ['一二三四', '五六七']);
+});
+test('橫向依實際寬高計算容量並保留完整文字', () => {
+  const text = '一二三四五六七八九十'.repeat(6);
+  const state = openDisplay(createDisplayState(), createMessage(text), defaultData().settings, 800, 400);
+  assert.equal(state.metrics.font, 122);
+  assert.equal(state.metrics.lines, 2);
+  assert.equal(state.metrics.capacity, 12);
+  assert.ok(state.parts.length <= 6);
+  assert.equal(state.parts.join(''), text);
+});
+test('四個旋轉方向重算排版並保留閱讀位置', () => {
+  const settings = defaultData().settings;
+  let state = openDisplay(createDisplayState(), createMessage('字'.repeat(300)), settings, 400, 800);
+  state = goToSegment(state, 2);
+  const position = state.position;
+  for (const rotation of [90, 180, 270, 0]) {
+    state = reflowDisplay(state, settings, 400, 800, rotation);
+    assert.equal(state.rotation, rotation);
+    assert.equal(state.position, position);
+    assert.equal(state.metrics.areaWidth, rotation % 180 ? 800 : 400);
+    const start = state.parts.slice(0, state.index).join('').length;
+    assert.ok(start <= position && start + state.parts[state.index].length > position);
+  }
+});
+test('舊模式與備份遷移保留常用句', () => {
+  for (const mode of ['auto', 'static', 'segments', 'marquee']) {
+    const old = { version: 2, phrases: ['測試句'], settings: { mode, size: 6, speed: 2.5, theme: 'dark' } };
+    const next = validateData(old);
+    assert.equal(next.settings.mode, mode === 'marquee' ? 'marquee' : 'large');
+    assert.deepEqual(next.phrases, old.phrases);
+  }
 });
 test('常用句新增、編輯、排序、刪除與原資料不變', () => {
   const original = ['甲', '乙'];
