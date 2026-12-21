@@ -1,27 +1,61 @@
-/* 語音展示模塊。暫定與確定文字共用連續捲動位置，結果只留在記憶體。 */
+/* 語音展示模塊。進入畫面的文字保持固定，僅修正畫面外的暫定尾端。 */
 (() => {
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh-TW', { granularity: 'grapheme' }) : null;
+  const characters = text => segmenter ? Array.from(segmenter.segment(text), part => part.segment) : Array.from(text);
   class SpeechStream {
     constructor() { this.reset(); }
-    reset() {
-      this.confirmed = ''; this.interim = ''; this.offset = 0; this.speed = 0;
+    reset(width = 0, measure = () => 1) {
+      this.chars = []; this.finalCount = 0; this.locked = 0; this.widths = [0];
+      // 右側保留一屏寬，讓辨識修正在文字進場前完成。
+      this.origin = width; this.offset = width * 2; this.speed = 0; this.setMeasure(measure);
+    }
+    setMeasure(measure) { this.measure = measure; this.widthCache = new Map(); }
+    measureChars() {
+      this.widths = [0];
+      for (const char of this.chars) {
+        if (!this.widthCache.has(char)) this.widthCache.set(char, Math.max(0, this.measure(char)));
+        this.widths.push(this.widths.at(-1) + this.widthCache.get(char));
+      }
+    }
+    resize(width, measure, ratio = 1) {
+      this.offset = width + (this.offset - this.origin) * ratio;
+      this.origin = width; this.setMeasure(measure); this.measureChars(); this.lockEntered();
     }
     update(finals, interim) {
+      // 已進場字元沿用原文，辨識修正僅套用至尚未進場的尾端。
+      const fixed = this.chars.slice(0, this.locked);
+      let confirmed = this.chars.slice(0, this.finalCount);
       for (const text of finals) {
-        const part = text.trim();
-        if (part) this.confirmed += (this.confirmed ? '\u3000' : '') + part;
+        const part = characters(text.trim());
+        if (part.length) confirmed = confirmed.concat(confirmed.length ? ['\u3000'] : [], part);
       }
-      this.interim = interim.trim();
+      if (finals.length) {
+        confirmed = fixed.concat(confirmed.slice(fixed.length));
+        this.finalCount = confirmed.length;
+      }
+      const draft = characters(interim.trim());
+      const target = confirmed.concat(confirmed.length && draft.length ? ['\u3000'] : [], draft);
+      this.chars = fixed.concat(target.slice(fixed.length));
+      this.measureChars(); this.lockEntered();
     }
-    tick(seconds, font, width, min, max) {
+    lockEntered() {
+      while (this.locked < this.chars.length && this.widths[this.locked] + this.offset < this.origin) this.locked++;
+    }
+    tick(seconds, font, min, max) {
       const dt = Math.max(0, Math.min(.1, seconds));
-      const backlog = Math.max(0, width + this.offset) / Math.max(1, font);
+      const width = this.widths.at(-1);
+      if (!width) return;
+      const travelled = Math.max(0, this.origin * 2 - this.offset);
+      const backlog = Math.max(0, width - travelled) / Math.max(1, font);
       const target = min + (max - min) * Math.min(1, backlog / 4);
       this.speed = this.speed ? this.speed + (target - this.speed) * (1 - Math.exp(-dt / .25)) : min;
-      // 文字尚未到達時停在尾端，新文字出現後延續原位置。
-      this.offset = Math.max(-width, Math.min(0, this.offset - dt * font * this.speed));
+      this.speed = Math.max(min, Math.min(max, this.speed));
+      this.offset = Math.max(-width, Math.min(this.origin * 2, this.offset - dt * font * this.speed));
+      this.lockEntered();
     }
-    get interimText() { return (this.confirmed && this.interim ? '\u3000' : '') + this.interim; }
-    get text() { return this.confirmed + this.interimText; }
+    get confirmed() { return this.chars.slice(0, this.finalCount).join(''); }
+    get interimText() { return this.chars.slice(this.finalCount).join(''); }
+    get text() { return this.chars.join(''); }
   }
 
   // 連續辨識結束時依使用者意圖重啟，錯誤與停止會取消重啟。

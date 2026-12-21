@@ -28,16 +28,18 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
+  const documentListeners = {};
   globalThis.document = {
     getElementById: get, createElement: () => new Element(),
-    addEventListener() {}, fullscreenElement: null
+    addEventListener(name, fn) { (documentListeners[name] ??= []).push(fn); }, fullscreenElement: null
   };
   globalThis.window = { addEventListener() {} };
   globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   globalThis.innerWidth = 400; globalThis.innerHeight = 800;
   let registered = false, reloads = 0, controllerChange, activation;
   const waiting = { postMessage(message) { activation = message.type; } };
-  const registration = { waiting, addEventListener() {} };
+  let checks = 0;
+  const registration = { waiting, update() { checks++; return Promise.resolve(); }, addEventListener() {} };
   const worker = { controller: {}, register() { registered = true; return Promise.resolve(registration); },
     addEventListener(name, fn) { if (name === 'controllerchange') controllerChange = fn; } };
   Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: worker }, configurable: true });
@@ -56,9 +58,14 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   await import('../speech.js');
   await import('../version.js');
   await import('../app.js');
-  assert.equal(get('app-version').textContent, '版本 1.4.1');
+  assert.equal(get('app-version').textContent, '版本 1.4.2');
   await Promise.resolve();
   assert.equal(registered, true);
+  assert.equal(checks, 1);
+  document.visibilityState = 'hidden'; documentListeners.visibilitychange.forEach(fn => fn());
+  assert.equal(checks, 1);
+  document.visibilityState = 'visible'; documentListeners.visibilitychange.forEach(fn => fn());
+  assert.equal(checks, 2);
   assert.equal(get('update-app').hidden, false);
   assert.equal(get('show').disabled, true);
   get('message').value = '  '; get('message').oninput();
@@ -85,6 +92,7 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   assert.equal(get('display').hidden, false);
   assert.equal(get('display-hint').hidden, false);
   assert.deepEqual(JSON.parse(values.get('ting-display-hint-seen')), { large: true });
+  assert.deepEqual(get('display-hint').children.map(p => p.textContent), ['點左邊上一段', '長按顯示控制', '點右邊下一段']);
   get('display').listeners.click(); assert.equal(get('display-hint').hidden, true);
   assert.equal(get('segment-controls').hidden, false);
   const first = get('display-text').textContent;
@@ -143,6 +151,7 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   get('faster').click(); assert.equal(get('display-text').style.transform, before);
   get('microphone').click();
   assert.equal(get('listening-indicator').hidden, false);
+  assert.equal(get('speech-line').style.transform, 'translateX(1600px)');
   const interim = [{ transcript: '暫定語音' }]; interim.isFinal = false;
   recognition.onresult({ results: [interim] });
   assert.equal(get('speech-interim').textContent, '暫定語音');
@@ -166,5 +175,7 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   assert.equal(reloads, 0);
   globalThis.confirm = () => false; get('update-app').click(); assert.equal(activation, undefined);
   globalThis.confirm = () => true; get('update-app').click(); assert.equal(activation, 'ACTIVATE_UPDATE');
-  controllerChange(); assert.equal(reloads, 1);
+  get('message').value = '展示中更新'; get('message').oninput(); get('show').click();
+  controllerChange(); assert.equal(reloads, 0);
+  get('exit').click(); get('update-app').click(); assert.equal(reloads, 1);
 });

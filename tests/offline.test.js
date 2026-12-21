@@ -3,10 +3,26 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { get } from 'node:http';
 import vm from 'node:vm';
 
 const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './display-tools.js', './speech.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+
+// 本機測試伺服器使用隨機埠，直接透過 HTTP 讀取以避免 fetch 的埠限制。
+function readLocalResource(url) {
+  return new Promise((resolve, reject) => {
+    get(url, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => {
+        const body = Buffer.concat(chunks);
+        resolve({ status: response.statusCode, arrayBuffer: async () => body, json: async () => JSON.parse(body.toString()) });
+      });
+    }).on('error', reject);
+  });
+}
 
 test('子路徑靜態伺服器提供所有 PWA 資源', async () => {
   const server = spawn('python', ['tools/serve.py', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -15,15 +31,15 @@ test('子路徑靜態伺服器提供所有 PWA 資源', async () => {
     const base = chunk.toString().trim();
     assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/ting-display\/$/);
     for (const file of [...files, './sw.js']) {
-      const response = await fetch(new URL(file, base));
+      const response = await readLocalResource(new URL(file, base));
       assert.equal(response.status, 200, file);
       assert.ok((await response.arrayBuffer()).byteLength > 0, file);
     }
-    const manifest = await (await fetch(new URL('./manifest.webmanifest', base))).json();
+    const manifest = await (await readLocalResource(new URL('./manifest.webmanifest', base))).json();
     assert.equal(new URL(manifest.start_url, base).href, base);
     assert.equal(new URL(manifest.scope, base).href, base);
-    for (const icon of manifest.icons) assert.equal((await fetch(new URL(icon.src, base))).status, 200);
-    assert.equal((await fetch(new URL('/index.html', base))).status, 404);
+    for (const icon of manifest.icons) assert.equal((await readLocalResource(new URL(icon.src, base))).status, 200);
+    assert.equal((await readLocalResource(new URL('/index.html', base))).status, 404);
   } finally { server.kill(); }
 });
 

@@ -221,7 +221,15 @@ function showDisplayHint() {
   if (seen[mode]) return;
   seen[mode] = true; writeLocal(HINT_KEY, JSON.stringify(seen));
   const hint = el('display-hint');
-  hint.textContent = display.mode === 'marquee' ? '點一下暫停／繼續 · 長按顯示控制' : '點右邊下一段 · 點左邊上一段 · 長按顯示控制';
+  hint.replaceChildren();
+  if (mode === 'marquee') {
+    hint.className = ''; hint.textContent = '點一下暫停／繼續 · 長按顯示控制';
+  } else {
+    hint.className = 'hint-three';
+    for (const label of ['點左邊上一段', '長按顯示控制', '點右邊下一段']) {
+      const part = document.createElement('span'); part.textContent = label; hint.append(part);
+    }
+  }
   hint.hidden = false;
 }
 function showControls() {
@@ -311,8 +319,7 @@ function animate(time) {
     if (speechActive) {
       if (lastTime) {
         const font = display.metrics.font;
-        const width = el('speech-line').offsetWidth || Array.from(stream.text).length * font;
-        stream.tick(Math.max(0, time - lastTime) / 1000, font, width, data.settings.speechMin, data.settings.speechMax);
+        stream.tick(Math.max(0, time - lastTime) / 1000, font, data.settings.speechMin, data.settings.speechMax);
       }
       el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
     } else if (lastTime) {
@@ -348,7 +355,7 @@ function reconfigure(rotation = display.rotation) {
   display = reflowDisplay(display, data.settings, size.width, size.height, rotation);
   if (display.mode === 'marquee') offset = display.metrics.areaWidth - travelled * display.metrics.font;
   if (speechActive) {
-    stream.offset *= display.metrics.font / old.font;
+    stream.resize(display.metrics.areaWidth, speechMeasure(display.metrics.font), display.metrics.font / old.font);
     el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
   }
   lastTime = 0;
@@ -471,6 +478,18 @@ function switchPhrase(text) {
 const stream = new SpeechStream();
 let speechActive = false, speechNoticeTimer = 0;
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+let measureContext;
+function speechMeasure(font) {
+  if (measureContext === undefined) {
+    try { measureContext = document.createElement('canvas').getContext('2d'); } catch { measureContext = null; }
+  }
+  const family = globalThis.getComputedStyle?.(el('speech-line')).fontFamily || 'system-ui, sans-serif';
+  if (measureContext) {
+    measureContext.font = '700 ' + font + 'px ' + family;
+    measureContext.fontKerning = 'none';
+  }
+  return char => measureContext ? measureContext.measureText(char).width : font * (/^[\x00-\x7f]$/u.test(char) ? .58 : 1);
+}
 function speechNotice(text, persistent = false) {
   const notice = el('speech-notice'); notice.textContent = text; notice.hidden = false;
   clearTimeout(speechNoticeTimer);
@@ -517,7 +536,9 @@ el('microphone').onclick = () => {
   if (!Recognition || display.mode !== 'marquee') return;
   if (navigator.onLine === false) { speechNotice('語音辨識需要網路，請改用打字展示。'); return; }
   if (!confirm('語音辨識需要網路，聲音會傳送至 Google 進行辨識。確定開啟？')) return;
-  speechActive = true; stream.reset(); renderSpeech(); lastTime = 0; display.paused = false;
+  speechActive = true; stream.reset(display.metrics.areaWidth, speechMeasure(display.metrics.font));
+  el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
+  renderSpeech(); lastTime = 0; display.paused = false;
   el('speech-view').hidden = false; el('viewport').hidden = true;
   updateSpeechButton(); speech.start();
 };
@@ -566,17 +587,33 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   };
   const wasControlled = !!worker.controller;
   worker.addEventListener?.('controllerchange', () => {
-    if (requested) { location.reload(); return; }
+    if (requested) {
+      requested = false;
+      if (!display.message) { location.reload(); return; }
+      activatedElsewhere = true; el('update-app').hidden = false; return;
+    }
     if (wasControlled) { activatedElsewhere = true; el('update-app').hidden = false; }
   });
   worker.register('./sw.js').then(registration => {
     offer(registration);
-    registration.addEventListener('updatefound', () => {
-      const installing = registration.installing;
-      installing?.addEventListener('statechange', () => {
-        if (installing.state === 'installed' && (worker.controller || registration.active)) offer(registration, installing);
-      });
+    const checkUpdate = () => {
+      try { Promise.resolve(registration.update?.()).catch(() => {}); } catch {}
+    };
+    checkUpdate();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkUpdate();
     });
+    const watched = new Set();
+    const watch = () => {
+      const installing = registration.installing;
+      if (!installing || watched.has(installing)) return;
+      watched.add(installing);
+      const ready = () => {
+        if (installing.state === 'installed' && (worker.controller || registration.active)) offer(registration, installing);
+      };
+      installing.addEventListener('statechange', ready); ready();
+    };
+    registration.addEventListener('updatefound', watch); watch();
   }).catch(() => {});
 }
 })();

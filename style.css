@@ -80,9 +80,11 @@ dialog::backdrop { background: #102b24aa; }
 #stage.light { background: #fff; color: #000; }
 #stage.yellow { background: #000; color: #ffec00; }
 #speech-view { position: absolute; top: 50%; left: 50%; overflow: hidden; background: #000; color: #fff; }
-#speech-line { position: absolute; top: 50%; left: 4%; margin-top: -.65em; width: max-content; white-space: pre; line-height: 1.3; font-weight: 700; will-change: transform; }
+#speech-line { position: absolute; top: 50%; left: 0; margin-top: -.65em; width: max-content; white-space: pre; line-height: 1.3; font-weight: 700; font-kerning: none; font-variant-ligatures: none; will-change: transform; }
 #speech-interim { color: #888; }
 #display-hint { position: absolute; z-index: 5; bottom: 12%; left: 50%; transform: translateX(-50%); white-space: nowrap; max-width: 96%; padding: 8px 16px; border: 2px solid #d8baff; border-radius: 999px; background: #56318c; color: white; font-size: clamp(.75rem, 2.4vw, 1rem); pointer-events: none; }
+#display-hint.hint-three { display: grid; grid-template-columns: repeat(3, 1fr); width: 92%; padding: 8px 4px; text-align: center; }
+#display-hint.hint-three span + span { border-left: 1px solid #d8baff; }
 #stage #phrase-bubble { position: absolute; z-index: 3; width: 56px; height: 56px; min-height: 56px; padding: 0; border: 1px solid #ffffff80; border-radius: 50%; background: #304b43bd; color: white; font-size: 1.6rem; touch-action: none; }
 #phrase-overlay { position: absolute; inset: 0; z-index: 4; }
 #stage:has(#phrase-overlay:not([hidden])) { touch-action: auto; }
