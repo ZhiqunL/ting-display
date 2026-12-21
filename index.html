@@ -48,7 +48,6 @@
         <label><input id="idle-dim" type="checkbox"> 閒置時自動降亮</label>
         <label>語音速度下限 <input id="speech-min" type="number" min="0.5" max="10" step="0.5"> 字／秒</label>
         <label>語音速度上限 <input id="speech-max" type="number" min="0.5" max="10" step="0.5"> 字／秒</label>
-        <button id="reset-hints">重置展示操作提示次數</button>
         <div class="row"><button id="export">匯出 JSON</button><button id="import">匯入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden></div>
       </div>
   </dialog>
@@ -74,7 +73,7 @@
         <button id="exit">返回</button>
         <button id="rotate">旋轉 90°</button>
         <span><button id="size-minus" aria-label="縮小字體">字體 −</button><span id="current-size"></span><button id="size-plus" aria-label="放大字體">字體 ＋</button></span>
-        <span id="marquee-controls" hidden><button id="pause">暫停</button><button id="replay">重播</button><button id="slower">速度 −</button><span id="current-speed"></span><button id="faster">速度 ＋</button><button id="microphone" aria-label="開啟語音輸入">🎙</button></span>
+        <span id="marquee-controls" hidden><button id="slower">速度 −</button><span id="current-speed"></span><button id="faster">速度 ＋</button><button id="microphone" aria-label="開啟語音輸入">🎙</button></span>
       </div>
       <nav id="segment-controls" class="segment-nav" hidden aria-label="段落導航">
         <button id="prev">上一段</button><span id="page-count" aria-live="polite"></span><button id="next">下一段</button>

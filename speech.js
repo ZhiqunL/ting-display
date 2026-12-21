@@ -1,41 +1,27 @@
-/* 語音展示模塊。辨識結果只留在記憶體，暫定與確定文字分開呈現。 */
+/* 語音展示模塊。暫定與確定文字共用連續捲動位置，結果只留在記憶體。 */
 (() => {
   class SpeechStream {
     constructor() { this.reset(); }
     reset() {
-      this.queue = []; this.interim = ''; this.offset = 0; this.gap = 0;
-      this.speed = 0; this.changedAt = 0; this.boundaries = [];
+      this.confirmed = ''; this.interim = ''; this.offset = 0; this.speed = 0;
     }
-    setInterim(text, now) {
-      if (text !== this.interim) { this.interim = text; this.changedAt = now; }
-    }
-    markPause(now) {
-      if (this.interim && now - this.changedAt >= 800 && !this.boundaries.includes(this.interim)) this.boundaries.push(this.interim);
-    }
-    addFinal(text, now) {
-      let rest = text.trim(), consumed = '';
-      for (const boundary of this.boundaries) {
-        if (!boundary.startsWith(consumed)) continue;
-        const part = boundary.slice(consumed.length).trim();
-        if (!part || !rest.startsWith(part)) continue;
-        this.queue.push({ text: part, pause: 600 }); rest = rest.slice(part.length).trim(); consumed = boundary;
+    update(finals, interim) {
+      for (const text of finals) {
+        const part = text.trim();
+        if (part) this.confirmed += (this.confirmed ? '\u3000' : '') + part;
       }
-      if (rest) this.queue.push({ text: rest, pause: now - this.changedAt >= 800 ? 600 : 450 });
-      this.boundaries = [];
+      this.interim = interim.trim();
     }
-    tick(seconds, font, measure, min, max) {
+    tick(seconds, font, width, min, max) {
       const dt = Math.max(0, Math.min(.1, seconds));
-      const backlog = this.queue.reduce((n, item) => n + Array.from(item.text).length, 0);
-      const target = min + (max - min) * Math.min(1, backlog / 16);
+      const backlog = Math.max(0, width + this.offset) / Math.max(1, font);
+      const target = min + (max - min) * Math.min(1, backlog / 4);
       this.speed = this.speed ? this.speed + (target - this.speed) * (1 - Math.exp(-dt / .25)) : min;
-      if (this.gap > 0) { this.gap = Math.max(0, this.gap - dt); return; }
-      if (!this.queue.length) { this.offset = 0; return; }
-      this.offset -= dt * font * this.speed;
-      if (-this.offset >= measure(this.queue[0].text)) {
-        this.gap = this.queue.shift().pause / 1000; this.offset = 0;
-      }
+      // 文字尚未到達時停在尾端，新文字出現後延續原位置。
+      this.offset = Math.max(-width, Math.min(0, this.offset - dt * font * this.speed));
     }
-    get current() { return this.gap > 0 ? '' : this.queue[0]?.text ?? ''; }
+    get interimText() { return (this.confirmed && this.interim ? '\u3000' : '') + this.interim; }
+    get text() { return this.confirmed + this.interimText; }
   }
 
   // 連續辨識結束時依使用者意圖重啟，錯誤與停止會取消重啟。

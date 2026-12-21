@@ -32,17 +32,40 @@ test('搬移舊設定保留選項並補上新預設，後續設定可保存', ()
   data.settings.idleDim = false; data.settings.speechMax = 6; saveData(storage, data);
   assert.deepEqual(loadData(storage), data);
 });
-test('語音暫定保留灰字，停頓協助分句並依積壓平滑加速', () => {
+test('語音暫定立即捲動，確定轉白維持文字與位置，句間保留間隔', () => {
   const stream = new SpeechStream();
-  stream.setInterim('第一句', 100); stream.markPause(899); assert.equal(stream.boundaries.length, 0);
-  stream.markPause(900); stream.setInterim('第一句第二句', 1000);
-  stream.addFinal('第一句第二句', 1200); stream.setInterim('', 1200);
-  assert.deepEqual(stream.queue.map(q => q.text), ['第一句', '第二句']);
-  stream.addFinal('很長的積壓內容'.repeat(5), 1300);
-  for (let i = 0; i < 5; i++) stream.tick(.1, 20, () => 10000, 1.5, 4);
+  stream.update([], '第一句');
+  stream.tick(.1, 20, 60, 1.5, 4); assert.ok(stream.offset < 0);
+  const offset = stream.offset, visible = stream.text;
+  stream.update(['第一句'], '');
+  assert.equal(stream.text, visible); assert.equal(stream.offset, offset);
+  stream.update([], '第二句'); assert.equal(stream.text, '第一句\u3000第二句');
+  stream.update(['第二句'], ''); assert.equal(stream.text, '第一句\u3000第二句');
+});
+test('整條語音文字流依積壓平滑加速並停在尾端', () => {
+  const stream = new SpeechStream();
+  stream.update([], '很長的積壓內容'.repeat(5));
+  for (let i = 0; i < 5; i++) stream.tick(.1, 20, 10000, 1.5, 4);
   assert.ok(stream.speed > 1.5 && stream.speed < 4);
-  stream.tick(.1, 20, () => 1, 1.5, 4); assert.ok(stream.gap > 0);
-  assert.equal(stream.current, '');
+  stream.tick(.1, 20, 1, 1.5, 4); assert.equal(stream.offset, -1);
+});
+test('三十秒連續語音模擬維持一個句子內的積壓', () => {
+  const stream = new SpeechStream(), source = '甲乙丙丁戊己'.repeat(15);
+  let completed = 0, supplied = 0, maxBacklog = 0;
+  for (let frame = 1; frame <= 300; frame++) {
+    const count = Math.floor(frame * .3);
+    if (count !== supplied) {
+      supplied = count;
+      while (supplied - completed >= 6) {
+        stream.update([source.slice(completed, completed + 6)], ''); completed += 6;
+      }
+      stream.update([], source.slice(completed, supplied));
+    }
+    const width = Array.from(stream.text).length * 20;
+    stream.tick(.1, 20, width, 1.5, 4);
+    maxBacklog = Math.max(maxBacklog, (width + stream.offset) / 20);
+  }
+  assert.ok(maxBacklog <= 6, `積壓 ${maxBacklog} 字`);
 });
 test('辨識連續重啟、避免重複確定結果，停止與錯誤取消重啟', () => {
   const instances = [], tasks = [], results = [], statuses = [], errors = [];

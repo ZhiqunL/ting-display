@@ -1,6 +1,6 @@
 /* 展示互動模塊。輸入為時間、座標與畫面尺寸，輸出供畫面套用的狀態。 */
 (() => {
-  const HINT_LIMIT = 5, DIM_MS = 180000, RELEASE_MS = 300000, BUBBLE_SIZE = 56;
+  const DIM_MS = 180000, RELEASE_MS = 300000, BUBBLE_SIZE = 56;
   function idleStage(elapsed, mode, enabled) {
     if (!enabled || elapsed < DIM_MS) return 'bright';
     return mode !== 'marquee' && elapsed >= RELEASE_MS ? 'release' : 'dim';
@@ -18,5 +18,5 @@
       : { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
   function isDrag(start, point) { return Math.hypot(point.x - start.x, point.y - start.y) >= 8; }
-  globalThis.DisplayTools = Object.freeze({ HINT_LIMIT, DIM_MS, RELEASE_MS, BUBBLE_SIZE, idleStage, bubblePosition, stagePoint, isDrag });
+  globalThis.DisplayTools = Object.freeze({ DIM_MS, RELEASE_MS, BUBBLE_SIZE, idleStage, bubblePosition, stagePoint, isDrag });
 })();

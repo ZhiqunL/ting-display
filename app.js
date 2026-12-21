@@ -10,7 +10,7 @@ const {
   createDisplayState, openDisplay, reflowDisplay, goToSegment, balancedLines, FONT_LEVELS,
   advanceMarquee, screenTapAction, landscapeSize
 } = globalThis.DisplayCore;
-const { HINT_LIMIT, DIM_MS, RELEASE_MS, bubblePosition, stagePoint, isDrag } = globalThis.DisplayTools;
+const { DIM_MS, RELEASE_MS, bubblePosition, stagePoint, isDrag } = globalThis.DisplayTools;
 const { SpeechStream, createSpeechController } = globalThis.SpeechTools;
 
 const el = id => document.getElementById(id);
@@ -29,7 +29,7 @@ let wakeRequest = 0, orientationRequest = 0, orientationLocked = false;
 let quickNoticeTimer = 0;
 let controlsVisible = true;
 const sizeNames = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
-const DRAFT_KEY = 'ting-display-draft', HINT_KEY = 'ting-display-hints', BUBBLE_KEY = 'ting-display-bubble';
+const DRAFT_KEY = 'ting-display-draft', HINT_KEY = 'ting-display-hint-seen', BUBBLE_KEY = 'ting-display-bubble';
 function readLocal(key, fallback) { try { return storage.getItem(key) ?? fallback; } catch { return fallback; } }
 function writeLocal(key, value) { try { storage.setItem(key, String(value)); } catch {} }
 
@@ -122,7 +122,6 @@ for (const [id, key] of [['speech-min', 'speechMin'], ['speech-max', 'speechMax'
     renderSettings();
   });
 }
-el('reset-hints').onclick = () => { writeLocal(HINT_KEY, 0); notice('展示操作提示次數已重置。'); };
 for (const key of ['mode', 'theme', 'size', 'speed']) {
   el(key).addEventListener('input', () => {
     data.settings[key] = ['size', 'speed'].includes(key) ? Number(el(key).value) : el(key).value;
@@ -212,12 +211,15 @@ function resetIdle() {
   }, DIM_MS);
 }
 el('display').addEventListener('pointerdown', () => {
-  if (display.message) { resetIdle(); el('display-hint').hidden = true; }
+  if (display.message) resetIdle();
 }, true);
+el('display').addEventListener('click', () => { el('display-hint').hidden = true; }, true);
 function showDisplayHint() {
-  const count = Math.max(0, Number(readLocal(HINT_KEY, '0')) || 0);
-  if (count >= HINT_LIMIT) return;
-  writeLocal(HINT_KEY, count + 1);
+  let seen;
+  try { seen = JSON.parse(readLocal(HINT_KEY, '{}')) || {}; } catch { seen = {}; }
+  const mode = display.mode === 'marquee' ? 'marquee' : 'large';
+  if (seen[mode]) return;
+  seen[mode] = true; writeLocal(HINT_KEY, JSON.stringify(seen));
   const hint = el('display-hint');
   hint.textContent = display.mode === 'marquee' ? '點一下暫停／繼續 · 長按顯示控制' : '點右邊下一段 · 點左邊上一段 · 長按顯示控制';
   hint.hidden = false;
@@ -241,7 +243,6 @@ function start(text, source) {
   el('home').hidden = true; el('display').hidden = false;
   el('display').classList.toggle('landscape-fallback', size.rotated);
   el('stage').className = data.settings.theme;
-  el('pause').textContent = '暫停';
   offset = display.metrics.areaWidth;
   renderDisplay(); showControls(); acquireWakeLock(); resetIdle(); showDisplayHint(); placeBubble();
   updateSpeechButton();
@@ -308,13 +309,10 @@ function animate(time) {
   if (!display.paused) {
     const text = el('display-text');
     if (speechActive) {
-      stream.markPause(Date.now());
-      renderSpeech();
       if (lastTime) {
         const font = display.metrics.font;
-        stream.tick(Math.max(0, time - lastTime) / 1000, font,
-          value => el('speech-final').offsetWidth || Array.from(value).length * font,
-          data.settings.speechMin, data.settings.speechMax);
+        const width = el('speech-line').offsetWidth || Array.from(stream.text).length * font;
+        stream.tick(Math.max(0, time - lastTime) / 1000, font, width, data.settings.speechMin, data.settings.speechMax);
       }
       el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
     } else if (lastTime) {
@@ -326,13 +324,9 @@ function animate(time) {
   }
   lastTime = time; frame = requestAnimationFrame(animate);
 }
-el('pause').onclick = () => {
+function togglePlayback() {
   display.paused = !display.paused; lastTime = 0;
-  el('pause').textContent = display.paused ? '繼續' : '暫停';
-};
-el('replay').onclick = () => {
-  offset = display.metrics.areaWidth; remaining = 0; lastTime = 0; display.paused = false; el('pause').textContent = '暫停';
-};
+}
 function adjustSpeed(delta) {
   data.settings.speed = Math.max(1, Math.min(5, data.settings.speed + delta));
   persist(); renderSettings();
@@ -353,6 +347,10 @@ function reconfigure(rotation = display.rotation) {
   el('display').classList.toggle('landscape-fallback', size.rotated);
   display = reflowDisplay(display, data.settings, size.width, size.height, rotation);
   if (display.mode === 'marquee') offset = display.metrics.areaWidth - travelled * display.metrics.font;
+  if (speechActive) {
+    stream.offset *= display.metrics.font / old.font;
+    el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
+  }
   lastTime = 0;
   renderDisplay(); placeBubble();
 }
@@ -386,7 +384,7 @@ el('stage').addEventListener('click', event => {
   const rotated = landscapeSize(innerWidth, innerHeight).rotated;
   const x = rotated ? event.clientY - rect.top : event.clientX - rect.left;
   const action = screenTapAction(display.mode, x, display.metrics.areaWidth);
-  if (action === 'pause') el('pause').onclick();
+  if (action === 'pause') togglePlayback();
   else step(action === 'previous' ? -1 : 1);
 });
 for (const id of ['controls', 'segment-controls']) {
@@ -478,9 +476,19 @@ function speechNotice(text, persistent = false) {
   clearTimeout(speechNoticeTimer);
   if (!persistent) speechNoticeTimer = setTimeout(() => { notice.hidden = true; }, 4000);
 }
+// 僅修改有變動的文字尾端，保留文字流與捲動位置。
+function speechText(element, value) {
+  const node = element.firstChild;
+  if (node?.nodeType === 3) {
+    const old = node.data;
+    let common = 0;
+    while (common < old.length && common < value.length && old[common] === value[common]) common++;
+    if (common !== old.length || common !== value.length) node.replaceData(common, old.length - common, value.slice(common));
+  } else if (element.textContent !== value) element.textContent = value;
+}
 function renderSpeech() {
-  el('speech-final').textContent = stream.current;
-  el('speech-interim').textContent = stream.gap > 0 ? '' : stream.interim;
+  speechText(el('speech-final'), stream.confirmed);
+  speechText(el('speech-interim'), stream.interimText);
 }
 function updateSpeechButton() {
   const button = el('microphone');
@@ -491,8 +499,7 @@ function updateSpeechButton() {
 }
 const speech = createSpeechController({ Recognition,
   onResult(finals, interim) {
-    const now = Date.now();
-    finals.forEach(text => stream.addFinal(text, now)); stream.setInterim(interim, now); renderSpeech();
+    stream.update(finals, interim); renderSpeech();
   },
   onStatus(listening) { el('listening-indicator').hidden = !listening; },
   onError(message) { stopSpeech(); speechNotice(message); }
@@ -510,7 +517,7 @@ el('microphone').onclick = () => {
   if (!Recognition || display.mode !== 'marquee') return;
   if (navigator.onLine === false) { speechNotice('語音辨識需要網路，請改用打字展示。'); return; }
   if (!confirm('語音辨識需要網路，聲音會傳送至 Google 進行辨識。確定開啟？')) return;
-  speechActive = true; stream.reset(); lastTime = 0;
+  speechActive = true; stream.reset(); renderSpeech(); lastTime = 0; display.paused = false;
   el('speech-view').hidden = false; el('viewport').hidden = true;
   updateSpeechButton(); speech.start();
 };
@@ -533,7 +540,7 @@ function exitDisplay() {
 el('exit').onclick = exitDisplay;
 document.addEventListener('keydown', event => {
   if (!display.message) return;
-  resetIdle(); el('display-hint').hidden = true;
+  resetIdle();
   if (event.key === 'Escape') exitDisplay();
   if (event.key === 'ArrowLeft') step(-1);
   if (event.key === 'ArrowRight') step(1);
