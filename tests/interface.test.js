@@ -43,12 +43,20 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: worker }, configurable: true });
   globalThis.location = { protocol: 'https:', hostname: '', reload() { reloads++; } };
   globalThis.confirm = () => true; globalThis.alert = () => {};
+  let recognition;
+  globalThis.SpeechRecognition = class {
+    constructor() { recognition = this; }
+    start() { this.onstart(); }
+    abort() {}
+  };
   let tick;
   globalThis.requestAnimationFrame = fn => { tick = fn; return 1; }; globalThis.cancelAnimationFrame = () => {};
   await import('../core.js');
+  await import('../display-tools.js');
+  await import('../speech.js');
   await import('../version.js');
   await import('../app.js');
-  assert.equal(get('app-version').textContent, '版本 1.3.0');
+  assert.equal(get('app-version').textContent, '版本 1.4.0');
   await Promise.resolve();
   assert.equal(registered, true);
   assert.equal(get('update-app').hidden, false);
@@ -56,14 +64,15 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   get('message').value = '  '; get('message').oninput();
   assert.equal(get('quick-add').disabled, true);
   get('message').value = '快速收藏'; get('message').oninput();
+  assert.equal(values.get('ting-display-draft'), '快速收藏');
   assert.equal(get('quick-add').disabled, false);
   get('quick-add').click();
   assert.equal(get('message').value, '快速收藏');
   assert.equal(get('quick-notice').textContent, '已新增至常用句。');
-  assert.ok(JSON.parse([...values.values()][0]).phrases.includes('快速收藏'));
+  assert.ok(JSON.parse(values.get('ting-display-v1')).phrases.includes('快速收藏'));
   get('quick-add').click();
   assert.equal(get('quick-notice').textContent, '已在常用句中。');
-  assert.equal(JSON.parse([...values.values()][0]).phrases.filter(p => p === '快速收藏').length, 1);
+  assert.equal(JSON.parse(values.get('ting-display-v1')).phrases.filter(p => p === '快速收藏').length, 1);
   get('mode').value = 'large'; get('mode').listeners.input();
   let locked = '', unlocked = false;
   globalThis.screen = { orientation: { async lock(value) { locked = value; }, unlock() { unlocked = true; } } };
@@ -94,15 +103,15 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   get('exit').click(); assert.equal(get('display').hidden, true);
   get('manage').click(); get('phrase-input').value = '新增測試句'; get('save-phrase').click();
   assert.ok(get('phrases').children.some(b => b.textContent === '新增測試句'));
-  const stored = JSON.parse([...values.values()][0]);
+  const stored = JSON.parse(values.get('ting-display-v1'));
   assert.ok(stored.phrases.includes('新增測試句'));
   get('phrases').children.at(-1).click();
   assert.equal(get('display-text').textContent, '新增測試句');
   get('exit').click(); get('delete-all').click();
-  assert.equal(JSON.parse([...values.values()][0]).phrases.length, 0);
+  assert.equal(JSON.parse(values.get('ting-display-v1')).phrases.length, 0);
   get('file').files = [{ size: 100, text: async () => JSON.stringify(stored) }];
   await get('file').onchange();
-  assert.ok(JSON.parse([...values.values()][0]).phrases.includes('新增測試句'));
+  assert.ok(JSON.parse(values.get('ting-display-v1')).phrases.includes('新增測試句'));
   get('mode').value = 'marquee'; get('mode').listeners.input();
   document.fullscreenElement = null; locked = ''; unlocked = false;
   get('show').click();
@@ -124,8 +133,22 @@ test('畫面事件可展示、旋轉、分段並管理本機常用句', async ()
   get('faster').click(); assert.equal(get('speed-value').textContent, '2.5 字／秒');
   const before = get('display-text').style.transform;
   get('faster').click(); assert.equal(get('display-text').style.transform, before);
+  get('microphone').click();
+  assert.equal(get('listening-indicator').hidden, false);
+  const interim = [{ transcript: '暫定語音' }]; interim.isFinal = false;
+  recognition.onresult({ results: [interim] });
+  assert.equal(get('speech-interim').textContent, '暫定語音');
+  const final = [{ transcript: '確定語音' }]; final.isFinal = true;
+  recognition.onresult({ results: [final] });
+  assert.equal(get('speech-final').textContent, '確定語音');
+  assert.equal(values.get('ting-display-draft'), '甲乙丙丁戊己庚辛壬癸'.repeat(8));
+  get('microphone').click(); assert.equal(get('listening-indicator').hidden, true);
+  get('phrase-bubble').click(); assert.equal(get('phrase-overlay').hidden, false);
+  get('phrase-overlay').listeners.click({ target: get('phrase-overlay'), stopPropagation() {} });
+  assert.equal(get('phrase-overlay').hidden, true);
   get('exit').click();
   assert.equal(unlocked, true);
+  get('clear').click(); assert.equal(values.get('ting-display-draft'), '');
   assert.equal(reloads, 0);
   globalThis.confirm = () => false; get('update-app').click(); assert.equal(activation, undefined);
   globalThis.confirm = () => true; get('update-app').click(); assert.equal(activation, 'ACTIVATE_UPDATE');

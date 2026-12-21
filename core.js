@@ -16,7 +16,7 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  * 輸出：新的資料陣列或驗證錯誤。注意：操作不直接修改原陣列。
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'marquee', size: 6, speed: 2, theme: 'dark' });
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'marquee', size: 6, speed: 2, theme: 'dark', idleDim: true, speechMin: 1.5, speechMax: 4 });
 const SETTINGS_REVISION = 1;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
@@ -64,15 +64,20 @@ function validateData(data) {
     ? FONT_LEVELS.reduce((best, n) => Math.abs(n - 600 / s.size) < Math.abs(best - 600 / s.size) ? n : best)
     : s.size;
   const speed = data.version === 1 ? Math.max(1, Math.min(5, Math.round(s.speed / 62 * 2) / 2)) : s.speed;
-  return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: [...data.phrases], settings: { mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed, theme: s.theme } };
+  const speechRate = (n, fallback) => Number.isFinite(n) && n >= .5 && n <= 10 && Number.isInteger(n * 2) ? n : fallback;
+  const speechMin = speechRate(s.speechMin, DEFAULT_SETTINGS.speechMin);
+  const speechMax = Math.max(speechMin, speechRate(s.speechMax, DEFAULT_SETTINGS.speechMax));
+  return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: [...data.phrases], settings: {
+    mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed, theme: s.theme,
+    idleDim: typeof s.idleDim === 'boolean' ? s.idleDim : true, speechMin, speechMax
+  } };
 }
 function loadData(storage) {
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return defaultData();
     const parsed = JSON.parse(raw), current = validateData(parsed);
-    // 此版只重置一次設定，保留常用句。匯入備份仍由使用者決定設定。
-    if (parsed.settingsRevision !== SETTINGS_REVISION) current.settings = { ...DEFAULT_SETTINGS };
+    // 搬移時保留既有設定，僅補上新版選項並寫回格式。
     if (parsed.version !== current.version || parsed.settingsRevision !== SETTINGS_REVISION) {
       try { storage.setItem(STORAGE_KEY, JSON.stringify(current)); } catch {}
     }

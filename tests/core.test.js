@@ -22,12 +22,12 @@ test('螢幕點擊依模式與左右位置判定，直向採橫向尺寸', () =>
   assert.deepEqual(landscapeSize(400, 800), { width: 800, height: 400, rotated: true });
   assert.deepEqual(landscapeSize(800, 400), { width: 800, height: 400, rotated: false });
 });
-test('裝置設定只重置一次並保留常用句', () => {
+test('裝置設定搬移保留舊選項與常用句，後續修改照常保存', () => {
   const old = { version: 3, phrases: ['保留句'], settings: { mode: 'large', size: 4, speed: 4, theme: 'light' } };
   const map = new Map([[STORAGE_KEY, JSON.stringify(old)]]);
   const storage = { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) };
   const first = loadData(storage);
-  assert.deepEqual(first.settings, { mode: 'marquee', size: 6, speed: 2, theme: 'dark' });
+  assert.deepEqual(first.settings, { mode: 'large', size: 4, speed: 4, theme: 'light', idleDim: true, speechMin: 1.5, speechMax: 4 });
   assert.deepEqual(first.phrases, ['保留句']);
   first.settings.speed = 3; saveData(storage, first);
   assert.equal(loadData(storage).settings.speed, 3);
@@ -109,12 +109,12 @@ test('舊設定遷移保留常用句並寫回新格式', () => {
   assert.equal(migrated.version, 3);
   assert.deepEqual(migrated.phrases, old.phrases);
   assert.equal(migrated.settings.size, 6);
-  assert.equal(migrated.settings.speed, 2);
+  assert.equal(migrated.settings.speed, 2.5);
   assert.equal(validateData(old).settings.speed, 2.5);
   assert.deepEqual(JSON.parse(map.get(STORAGE_KEY)), migrated);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 50, speed: 20 } }).settings.size, 10);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 150, speed: 200 } }).settings.speed, 3);
-  assert.deepEqual(defaultData().settings, { mode: 'marquee', size: 6, speed: 2, theme: 'dark' });
+  assert.deepEqual(defaultData().settings, { mode: 'marquee', size: 6, speed: 2, theme: 'dark', idleDim: true, speechMin: 1.5, speechMax: 4 });
   assert.throws(() => validateData({ ...migrated, settings: { ...migrated.settings, speed: 2.3 } }));
 });
 test('可用寬含安全邊距，直向特大每行四字並平衡換行', () => {

@@ -10,6 +10,8 @@ const {
   createDisplayState, openDisplay, reflowDisplay, goToSegment, balancedLines, FONT_LEVELS,
   advanceMarquee, screenTapAction, landscapeSize
 } = globalThis.DisplayCore;
+const { HINT_LIMIT, DIM_MS, RELEASE_MS, bubblePosition, stagePoint, isDrag } = globalThis.DisplayTools;
+const { SpeechStream, createSpeechController } = globalThis.SpeechTools;
 
 const el = id => document.getElementById(id);
 // 部分瀏覽器限制本機檔案的儲存功能，無法使用時仍保留當次展示。
@@ -27,8 +29,14 @@ let wakeRequest = 0, orientationRequest = 0, orientationLocked = false;
 let quickNoticeTimer = 0;
 let controlsVisible = true;
 const sizeNames = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
+const DRAFT_KEY = 'ting-display-draft', HINT_KEY = 'ting-display-hints', BUBBLE_KEY = 'ting-display-bubble';
+function readLocal(key, fallback) { try { return storage.getItem(key) ?? fallback; } catch { return fallback; } }
+function writeLocal(key, value) { try { storage.setItem(key, String(value)); } catch {} }
 
-function notice(message) { el('notice').textContent = message; }
+function notice(message) {
+  el('notice').textContent = message;
+  if (el('settings').open) el('settings-notice').textContent = message;
+}
 function persist() {
   try { saveData(storage, data); return true; }
   catch { notice('無法儲存資料。請檢查瀏覽器儲存空間並先匯出備份。'); return false; }
@@ -93,7 +101,28 @@ function renderSettings() {
   for (const key of ['mode', 'theme', 'size', 'speed']) el(key).value = data.settings[key];
   el('size-value').textContent = sizeNames[data.settings.size] + '（每行約 ' + data.settings.size + ' 字）';
   el('speed-value').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
+  el('idle-dim').checked = data.settings.idleDim;
+  el('speech-min').value = data.settings.speechMin;
+  el('speech-max').value = data.settings.speechMax;
 }
+el('open-settings').onclick = () => el('settings').showModal();
+el('close-settings').onclick = () => el('settings').close();
+el('idle-dim').addEventListener('input', () => { data.settings.idleDim = el('idle-dim').checked; persist(); });
+for (const [id, key] of [['speech-min', 'speechMin'], ['speech-max', 'speechMax']]) {
+  el(id).addEventListener('change', () => {
+    const value = Number(el(id).value);
+    if (Number.isFinite(value) && value >= .5 && value <= 10 && Number.isInteger(value * 2)) {
+      data.settings[key] = value;
+      if (data.settings.speechMin > data.settings.speechMax) {
+        if (key === 'speechMin') data.settings.speechMax = value;
+        else data.settings.speechMin = value;
+      }
+      persist();
+    }
+    renderSettings();
+  });
+}
+el('reset-hints').onclick = () => { writeLocal(HINT_KEY, 0); notice('展示操作提示次數已重置。'); };
 for (const key of ['mode', 'theme', 'size', 'speed']) {
   el(key).addEventListener('input', () => {
     data.settings[key] = ['size', 'speed'].includes(key) ? Number(el(key).value) : el(key).value;
@@ -138,11 +167,11 @@ el('quick-add').onclick = () => {
   catch { quickNotice('無法儲存常用句，請檢查瀏覽器儲存空間。'); return; }
   data = updated; renderPhrases(); quickNotice('已新增至常用句。');
 };
-el('message').oninput = updateInput;
+el('message').oninput = () => { updateInput(); writeLocal(DRAFT_KEY, el('message').value); };
 el('show').onclick = () => start(el('message').value, 'typed');
 el('clear').onclick = () => {
   if (!el('message').value || confirm('確定清除目前輸入？')) {
-    el('message').value = ''; updateInput();
+    el('message').value = ''; updateInput(); writeLocal(DRAFT_KEY, '');
   }
 };
 
@@ -162,8 +191,37 @@ async function releaseWakeLock() {
   if (lock) { try { await lock.release(); } catch {} }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && display.message && !wakeLock) acquireWakeLock();
+  if (!display.message) return;
+  if (document.visibilityState === 'visible') {
+    resetIdle(); if (!wakeLock) acquireWakeLock();
+  } else if (speechActive) stopSpeech();
 });
+// 閒置計時只由操作重設，跑馬燈動畫不算操作。
+let idleTimer = 0, idleLevel = 'bright';
+function resetIdle() {
+  clearTimeout(idleTimer);
+  const wasReleased = idleLevel === 'release';
+  idleLevel = 'bright'; el('idle-shade').hidden = true;
+  if (wasReleased && display.message) acquireWakeLock();
+  if (!display.message || !data.settings.idleDim) return;
+  idleTimer = setTimeout(() => {
+    idleLevel = 'dim'; el('idle-shade').hidden = false;
+    if (display.mode !== 'marquee') idleTimer = setTimeout(() => {
+      idleLevel = 'release'; releaseWakeLock();
+    }, RELEASE_MS - DIM_MS);
+  }, DIM_MS);
+}
+el('display').addEventListener('pointerdown', () => {
+  if (display.message) { resetIdle(); el('display-hint').hidden = true; }
+}, true);
+function showDisplayHint() {
+  const count = Math.max(0, Number(readLocal(HINT_KEY, '0')) || 0);
+  if (count >= HINT_LIMIT) return;
+  writeLocal(HINT_KEY, count + 1);
+  const hint = el('display-hint');
+  hint.textContent = display.mode === 'marquee' ? '點一下暫停／繼續 · 長按顯示控制' : '點右邊下一段 · 點左邊上一段 · 長按顯示控制';
+  hint.hidden = false;
+}
 function showControls() {
   controlsVisible = true;
   el('stage').classList.toggle('controls-hidden', false);
@@ -185,7 +243,8 @@ function start(text, source) {
   el('stage').className = data.settings.theme;
   el('pause').textContent = '暫停';
   offset = display.metrics.areaWidth;
-  renderDisplay(); showControls(); acquireWakeLock();
+  renderDisplay(); showControls(); acquireWakeLock(); resetIdle(); showDisplayHint(); placeBubble();
+  updateSpeechButton();
   if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
   // 必須在點擊事件中要求全螢幕；拒絕時仍可使用展示。
   requestFullscreen();
@@ -226,6 +285,10 @@ function renderDisplay() {
   box.style.width = display.metrics.areaWidth + 'px';
   box.style.height = display.metrics.areaHeight + 'px';
   box.style.transform = 'translate(-50%, -50%) rotate(' + display.rotation + 'deg)';
+  const speechBox = el('speech-view');
+  speechBox.style.width = box.style.width; speechBox.style.height = box.style.height;
+  speechBox.style.transform = box.style.transform;
+  speechBox.style.fontSize = display.metrics.font + 'px';
   text.style.fontSize = display.metrics.font + 'px';
   el('segment-controls').hidden = display.mode !== 'segments';
   el('marquee-controls').hidden = display.mode !== 'marquee';
@@ -244,12 +307,22 @@ function animate(time) {
   if (!display.message || display.mode !== 'marquee') return;
   if (!display.paused) {
     const text = el('display-text');
-    if (lastTime) {
+    if (speechActive) {
+      stream.markPause(Date.now());
+      renderSpeech();
+      if (lastTime) {
+        const font = display.metrics.font;
+        stream.tick(Math.max(0, time - lastTime) / 1000, font,
+          value => el('speech-final').offsetWidth || Array.from(value).length * font,
+          data.settings.speechMin, data.settings.speechMax);
+      }
+      el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
+    } else if (lastTime) {
       const next = advanceMarquee({ offset, remaining }, Math.max(0, time - lastTime),
         display.metrics.areaWidth, text.scrollWidth, display.metrics.font, data.settings.speed);
       offset = next.offset; remaining = next.remaining;
     }
-    text.style.transform = 'translateX(' + offset + 'px)';
+    if (!speechActive) text.style.transform = 'translateX(' + offset + 'px)';
   }
   lastTime = time; frame = requestAnimationFrame(animate);
 }
@@ -281,7 +354,7 @@ function reconfigure(rotation = display.rotation) {
   display = reflowDisplay(display, data.settings, size.width, size.height, rotation);
   if (display.mode === 'marquee') offset = display.metrics.areaWidth - travelled * display.metrics.font;
   lastTime = 0;
-  renderDisplay();
+  renderDisplay(); placeBubble();
 }
 el('rotate').onclick = () => reconfigure((display.rotation + 90) % 360);
 function adjustSize(delta) {
@@ -320,9 +393,136 @@ for (const id of ['controls', 'segment-controls']) {
   el(id).addEventListener('pointerdown', event => event.stopPropagation());
   el(id).addEventListener('click', event => { event.stopPropagation(); if (display.message) showControls(); });
 }
+// 常用句氣泡以邊緣與高度比例儲存位置，旋轉後重新吸附。
+let bubbleSaved;
+try { bubbleSaved = JSON.parse(readLocal(BUBBLE_KEY, '{}')); } catch { bubbleSaved = {}; }
+let bubbleSide = bubbleSaved?.side === 'left' ? 'left' : 'right';
+let bubbleFraction = Number.isFinite(bubbleSaved?.fraction) ? bubbleSaved.fraction : .65;
+let drag = null, dragged = false;
+function bubbleSize() { return landscapeSize(innerWidth, innerHeight); }
+function placeBubble() {
+  if (!display.message) return;
+  const size = bubbleSize();
+  const pos = bubblePosition(size.width, size.height, bubbleSide, bubbleFraction,
+    display.mode === 'segments' ? size.height - 96 : null);
+  el('phrase-bubble').style.left = (pos.x - 28) + 'px';
+  el('phrase-bubble').style.top = (pos.y - 28) + 'px';
+}
+function bubblePoint(event) {
+  return stagePoint(event, el('stage').getBoundingClientRect(), bubbleSize().rotated);
+}
+const bubble = el('phrase-bubble');
+bubble.addEventListener('pointerdown', event => {
+  event.stopPropagation();
+  if (event.button !== undefined && event.button !== 0) return;
+  dragged = false; drag = { point: bubblePoint(event), id: event.pointerId };
+  bubble.setPointerCapture?.(event.pointerId);
+});
+bubble.addEventListener('pointermove', event => {
+  if (!drag || drag.id !== event.pointerId) return;
+  const point = bubblePoint(event), size = bubbleSize();
+  if (!dragged && !isDrag(drag.point, point)) return;
+  dragged = true;
+  bubble.style.left = Math.max(0, Math.min(size.width - 56, point.x - 28)) + 'px';
+  bubble.style.top = Math.max(0, Math.min(size.height - 56, point.y - 28)) + 'px';
+});
+function finishDrag(event) {
+  if (!drag || drag.id !== event.pointerId) return;
+  if (dragged) {
+    const point = bubblePoint(event), size = bubbleSize();
+    bubbleSide = point.x < size.width / 2 ? 'left' : 'right';
+    bubbleFraction = point.y / size.height;
+    placeBubble();
+    const pos = bubblePosition(size.width, size.height, bubbleSide, bubbleFraction,
+      display.mode === 'segments' ? size.height - 96 : null);
+    bubbleFraction = pos.fraction;
+    writeLocal(BUBBLE_KEY, JSON.stringify({ side: bubbleSide, fraction: bubbleFraction }));
+  }
+  drag = null;
+}
+for (const name of ['pointerup', 'pointercancel']) bubble.addEventListener(name, finishDrag);
+function closePhrasePanel() { el('phrase-overlay').hidden = true; }
+function openPhrasePanel() {
+  const list = el('display-phrases'); list.replaceChildren();
+  data.phrases.forEach(text => list.append(button(text, () => { switchPhrase(text); closePhrasePanel(); })));
+  if (!data.phrases.length) list.textContent = '尚無常用句。';
+  el('phrase-overlay').hidden = false;
+}
+bubble.addEventListener('click', event => {
+  event.stopPropagation();
+  if (dragged) { dragged = false; return; }
+  openPhrasePanel();
+});
+el('phrase-overlay').addEventListener('pointerdown', event => event.stopPropagation());
+el('phrase-overlay').addEventListener('click', event => {
+  event.stopPropagation(); if (event.target === el('phrase-overlay')) closePhrasePanel();
+});
+function switchPhrase(text) {
+  const message = createMessage(text, 'phrase');
+  if (!message || !display.message) return;
+  if (speechActive) stopSpeech();
+  cancelAnimationFrame(frame);
+  const size = bubbleSize(), rotation = display.rotation;
+  display = openDisplay(createDisplayState(), message, data.settings, size.width, size.height, rotation);
+  offset = display.metrics.areaWidth; remaining = 0; lastTime = 0;
+  renderDisplay(); placeBubble(); updateSpeechButton(); resetIdle(); showControls();
+  if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
+}
+
+// 語音僅在跑馬燈中啟用，確認後交由瀏覽器的雲端辨識服務處理。
+const stream = new SpeechStream();
+let speechActive = false, speechNoticeTimer = 0;
+const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+function speechNotice(text, persistent = false) {
+  const notice = el('speech-notice'); notice.textContent = text; notice.hidden = false;
+  clearTimeout(speechNoticeTimer);
+  if (!persistent) speechNoticeTimer = setTimeout(() => { notice.hidden = true; }, 4000);
+}
+function renderSpeech() {
+  el('speech-final').textContent = stream.current;
+  el('speech-interim').textContent = stream.gap > 0 ? '' : stream.interim;
+}
+function updateSpeechButton() {
+  const button = el('microphone');
+  button.disabled = !Recognition;
+  button.textContent = speechActive ? '停止語音' : '🎙';
+  button.setAttribute?.('aria-label', speechActive ? '停止語音輸入' : '開啟語音輸入');
+  if (display.mode === 'marquee' && !Recognition) speechNotice('此環境不支援語音辨識，請使用打字展示。', true);
+}
+const speech = createSpeechController({ Recognition,
+  onResult(finals, interim) {
+    const now = Date.now();
+    finals.forEach(text => stream.addFinal(text, now)); stream.setInterim(interim, now); renderSpeech();
+  },
+  onStatus(listening) { el('listening-indicator').hidden = !listening; },
+  onError(message) { stopSpeech(); speechNotice(message); }
+});
+function stopSpeech() {
+  speechActive = false; speech.stop(); stream.reset();
+  el('speech-view').hidden = true; el('viewport').hidden = false;
+  if (display.message) {
+    offset = display.metrics.areaWidth; remaining = 0; lastTime = 0;
+    renderDisplay(); updateSpeechButton();
+  }
+}
+el('microphone').onclick = () => {
+  if (speechActive) { stopSpeech(); return; }
+  if (!Recognition || display.mode !== 'marquee') return;
+  if (navigator.onLine === false) { speechNotice('語音辨識需要網路，請改用打字展示。'); return; }
+  if (!confirm('語音辨識需要網路，聲音會傳送至 Google 進行辨識。確定開啟？')) return;
+  speechActive = true; stream.reset(); lastTime = 0;
+  el('speech-view').hidden = false; el('viewport').hidden = true;
+  updateSpeechButton(); speech.start();
+};
+window.addEventListener('offline', () => {
+  if (speechActive) { stopSpeech(); speechNotice('語音辨識需要網路，請改用打字展示。'); }
+});
 function exitDisplay() {
   if (!display.message) return;
+  if (speechActive) stopSpeech();
   display = createDisplayState(); cancelAnimationFrame(frame); clearTimeout(controlTimer); cancelPress();
+  clearTimeout(idleTimer); idleLevel = 'bright'; el('idle-shade').hidden = true;
+  el('display-hint').hidden = true; el('speech-notice').hidden = true; clearTimeout(speechNoticeTimer); closePhrasePanel();
   releaseOrientation();
   el('display').hidden = true; el('home').hidden = false;
   releaseWakeLock();
@@ -333,12 +533,14 @@ function exitDisplay() {
 el('exit').onclick = exitDisplay;
 document.addEventListener('keydown', event => {
   if (!display.message) return;
+  resetIdle(); el('display-hint').hidden = true;
   if (event.key === 'Escape') exitDisplay();
   if (event.key === 'ArrowLeft') step(-1);
   if (event.key === 'ArrowRight') step(1);
 });
 window.addEventListener('resize', () => reconfigure());
 el('app-version').textContent = '版本 ' + globalThis.APP_VERSION;
+el('message').value = readLocal(DRAFT_KEY, '');
 renderPhrases(); renderSettings(); updateInput();
 
 // 更新模塊。新版完成安裝後由使用者確認啟用，展示期間保留目前畫面。

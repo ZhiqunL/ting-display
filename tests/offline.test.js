@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import vm from 'node:vm';
 
-const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js',
+const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './display-tools.js', './speech.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 test('子路徑靜態伺服器提供所有 PWA 資源', async () => {
