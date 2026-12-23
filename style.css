@@ -2,7 +2,7 @@
 :root {
   font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
   color: #252922;
-  background: #f5f0e6;
+  background: #fcfaf4;
   color-scheme: light;
   line-height: 1.5;
 }
@@ -15,7 +15,7 @@ button { min-width: 44px; }
 button {
   border: 1px solid #8b8e81;
   border-radius: 12px;
-  background: #fbf8f1;
+  background: #fcfaf4;
   color: #252922;
   padding: .55rem 1rem;
   cursor: pointer;
@@ -23,22 +23,22 @@ button {
 }
 button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #9a5800; outline-offset: 2px; }
 button:disabled { opacity: .48; cursor: default; }
-button.primary { background: #1c5a4c; color: #f5f0e6; border-color: #1c5a4c; font-weight: 700; }
-button.danger { background: #8f2424; color: #f5f0e6; border-color: #8f2424; font-weight: 700; }
+button.primary { background: #c82828; color: #fff; border-color: #c82828; font-weight: 700; }
+button.danger { background: #8f2424; color: #fcfaf4; border-color: #8f2424; font-weight: 700; }
 .home-actions { display: grid; gap: 16px; margin-top: 8px; }
 .hero-voice {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   width: 100%; min-height: 34vh; border-radius: 24px; padding: 24px 16px;
-  background: #1c5a4c; color: #f5f0e6; border: 2px solid #16473c;
+  background: #c82828; color: #fff; border: 2px solid #c82828;
   font-size: clamp(1.6rem, 6vw, 2.2rem); font-weight: 700;
   box-shadow: 0 6px 18px #2529221a;
 }
 .hero-icon { font-size: clamp(2.4rem, 9vw, 3.2rem); line-height: 1; }
 .hero-sub { font-size: 1rem; font-weight: 500; opacity: .92; }
-.hero-voice.is-offline { background: #5a594f; border-color: #46453d; color: #f5f0e6; }
+.hero-voice.is-offline { background: #5a594f; border-color: #46453d; color: #fcfaf4; }
 .secondary-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .secondary-btn { min-height: 64px; font-size: 1.15rem; font-weight: 700; border-radius: 16px; }
-.secondary-actions.is-offline #open-typing { order: -1; background: #1c5a4c; color: #f5f0e6; border-color: #1c5a4c; }
+.secondary-actions.is-offline #open-typing { order: -1; background: #c82828; color: #fff; border-color: #c82828; }
 .settings-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid #d7d1c3; }
 #home { width: min(100%, 760px); margin: auto; padding: max(20px, env(safe-area-inset-top)) 16px 30px; }
 .mast, .heading, .row { display: flex; align-items: center; gap: 12px; }
@@ -93,13 +93,13 @@ dialog::backdrop { background: #102b24aa; }
 #display { position: fixed; inset: 0; z-index: 5; background: #282b29; }
 #stage {
   position: absolute; inset: 0; overflow: hidden; user-select: none;
-  background: #f5f0e6; color: #252922; touch-action: manipulation;
+  background: #fcfaf4; color: #252922; touch-action: manipulation;
 }
 #display.landscape-fallback #stage {
   inset: auto; top: 50%; left: 50%; width: 100vh; height: 100vw;
   width: 100dvh; height: 100dvw; transform: translate(-50%, -50%) rotate(90deg);
 }
-#stage.light { background: #f5f0e6; color: #252922; --interim: #595951; }
+#stage.light { background: #fcfaf4; color: #252922; --interim: #595951; }
 #stage.dark { background: #282b29; color: #eeeae0; --interim: #a9aaa1; }
 #stage.yellow { background: #282b29; color: #f5df78; --interim: #a9aaa1; }
 #viewport, #speech-view {
@@ -140,7 +140,7 @@ dialog::backdrop { background: #102b24aa; }
 #stage.controls-hidden .controls { visibility: hidden; pointer-events: none; }
 .display-panel { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: #282b2980; }
 .display-panel section, #adjust-panel > section {
-  background: #f5f0e6; color: #252922; border: 1px solid #8b8e81; border-radius: 18px;
+  background: #fcfaf4; color: #252922; border: 1px solid #8b8e81; border-radius: 18px;
   width: min(90%, 500px); max-height: 90%; padding: 16px; overflow: auto; touch-action: pan-y;
 }
 .display-panel h2 { margin: 10px 0; }
@@ -154,3 +154,5 @@ dialog::backdrop { background: #102b24aa; }
 @media (orientation: landscape) and (max-height: 500px) {
   .controls { top: 8px; padding: 4px; }
 }
+
+.mast{justify-content:flex-end}.gear{background:transparent;border:0;color:#6e6e78;font-size:20px}.hero-voice{min-height:34vh;font-size:clamp(40px,8vw,72px);font-weight:700}.secondary-btn{background:#f0eee6;color:#1e1e23;border:1px solid #bebaa9;border-radius:20px}

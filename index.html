@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#173c38">
+  <meta name="theme-color" content="#fcfaf4">
   <meta name="description" content="面對面交談的大字展示工具">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
@@ -13,20 +13,14 @@
 </head>
 <body>
   <main id="home">
-    <header class="mast">
-      <div class="brand" aria-hidden="true">◎</div>
-      <div><h1>聽無來看覓</h1><p>面對面交談的大字展示</p></div>
-      <button id="open-settings" class="gear" aria-label="設定">⚙</button>
-    </header>
+    <header class="mast"><button id="open-settings" class="gear" aria-label="設定">設定</button></header>
     <div id="home-actions" class="home-actions">
       <button id="start-voice" class="hero-voice">
-        <span class="hero-icon" aria-hidden="true">🎤</span>
         <span id="start-voice-label">開始講話</span>
-        <span id="start-voice-sub" class="hero-sub">直接進入跑馬燈聆聽</span>
-      </button>
+        </button>
       <div id="secondary-actions" class="secondary-actions">
-        <button id="open-typing" class="secondary-btn">⌨ 打字</button>
-        <button id="open-phrase-list" class="secondary-btn">💬 常用句</button>
+        <button id="open-typing" class="secondary-btn">打字</button>
+        <button id="open-phrase-list" class="secondary-btn">常用句</button>
       </div>
     </div>
     <p id="notice" role="status" aria-live="polite"></p>
