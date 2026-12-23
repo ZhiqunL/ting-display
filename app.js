@@ -50,70 +50,127 @@ function button(label, action, disabled = false) {
 function renderPhrases() {
   const area = el('phrases');
   area.replaceChildren();
-  data.phrases.forEach(text => area.append(button(text, () => start(text, 'phrase'))));
-  if (!data.phrases.length) area.textContent = '尚無常用句，請點管理新增。';
+  data.phrases.forEach((text, index) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = text; b.style.minHeight = '56px';
+    let timer = 0, longPressed = false;
+    const cancel = () => clearTimeout(timer);
+    b.addEventListener('pointerdown', () => {
+      longPressed = false;
+      timer = setTimeout(() => {
+        longPressed = true;
+        openEditorFor(index);
+      }, 500);
+    });
+    for (const evt of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(evt, cancel);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    b.addEventListener('click', () => {
+      if (longPressed) { longPressed = false; return; }
+      el('phrases-dialog').close();
+      start(text, 'phrase');
+    });
+    area.append(b);
+  });
+  if (!data.phrases.length) area.textContent = '尚無常用句，請點右上「＋ 新增」。';
 }
 function resetEditor() {
+  stopDictation();
   editing = -1; el('phrase-input').value = '';
-  el('save-phrase').textContent = '新增句子'; el('cancel-edit').hidden = true;
+  el('editor-title').textContent = '新增常用句';
+  el('save-phrase').textContent = '儲存'; el('cancel-edit').hidden = true;
+  el('phrase-edit-actions').hidden = true;
+  el('dictate-notice').textContent = '';
+}
+function openEditorFor(index = -1) {
+  resetEditor();
+  if (index >= 0 && index < data.phrases.length) {
+    editing = index;
+    el('editor-title').textContent = '編輯常用句';
+    el('phrase-input').value = data.phrases[index];
+    el('phrase-edit-actions').hidden = false;
+  }
+  el('editor').showModal();
+  el('phrase-input').focus();
 }
 function updatePhrases(action, index, value) {
   data.phrases = changePhrases(data.phrases, action, index, value);
-  persist(); renderPhrases(); renderEditor();
+  persist(); renderPhrases();
 }
-function renderEditor() {
-  const list = el('edit-list');
-  list.replaceChildren();
-  data.phrases.forEach((text, index) => {
-    const item = document.createElement('div'); item.className = 'edit-item';
-    const p = document.createElement('p'); p.textContent = text;
-    const row = document.createElement('div'); row.className = 'row';
-    row.append(
-      button('編輯', () => {
-        editing = index; el('phrase-input').value = text;
-        el('save-phrase').textContent = '儲存修改'; el('cancel-edit').hidden = false;
-        el('phrase-input').focus();
-      }),
-      button('上移', () => { resetEditor(); updatePhrases('move', index, index - 1); }, index === 0),
-      button('下移', () => { resetEditor(); updatePhrases('move', index, index + 1); }, index === data.phrases.length - 1),
-      button('刪除', () => {
-        if (confirm('確定刪除這句常用句？')) { resetEditor(); updatePhrases('delete', index); }
-      })
-    );
-    item.append(p, row); list.append(item);
-  });
+let dictateRec = null;
+function stopDictation() {
+  if (dictateRec) { try { dictateRec.abort(); } catch {} dictateRec = null; }
+  if (el('dictate-phrase')) el('dictate-phrase').textContent = '🎤 用講的';
 }
-el('manage').onclick = () => { resetEditor(); renderEditor(); el('editor').showModal(); };
-el('close-editor').onclick = () => el('editor').close();
+el('open-typing').onclick = () => el('typing-dialog').showModal();
+el('close-typing').onclick = () => el('typing-dialog').close();
+el('open-phrase-list').onclick = () => { renderPhrases(); el('phrases-dialog').showModal(); };
+el('close-phrases-dialog').onclick = () => el('phrases-dialog').close();
+el('add-phrase-btn').onclick = () => openEditorFor(-1);
+el('close-editor').onclick = () => { stopDictation(); el('editor').close(); };
 el('cancel-edit').onclick = resetEditor;
+el('dictate-phrase').onclick = () => {
+  if (dictateRec) { stopDictation(); return; }
+  if (!Recognition) { el('dictate-notice').textContent = '此環境不支援語音辨識，請改用打字。'; return; }
+  if (navigator.onLine === false) { el('dictate-notice').textContent = '目前離線，請改用打字。'; return; }
+  const rec = new Recognition();
+  rec.lang = 'zh-TW'; rec.interimResults = false; rec.continuous = false;
+  dictateRec = rec;
+  el('dictate-phrase').textContent = '■ 停止';
+  el('dictate-notice').textContent = '聆聽中…';
+  rec.onresult = event => {
+    const text = event.results?.[0]?.[0]?.transcript || '';
+    if (text) el('phrase-input').value = (el('phrase-input').value ? el('phrase-input').value + ' ' : '') + text;
+    el('dictate-notice').textContent = text ? '已填入辨識文字。' : '';
+  };
+  rec.onerror = () => { el('dictate-notice').textContent = '語音辨識失敗，請改用打字。'; stopDictation(); };
+  rec.onend = () => { stopDictation(); };
+  try { rec.start(); } catch { el('dictate-notice').textContent = '無法啟動語音辨識。'; stopDictation(); }
+};
 el('save-phrase').onclick = () => {
+  stopDictation();
   const text = el('phrase-input').value;
   if (!validPhrase(text)) { alert('請輸入非空白句子。'); return; }
   if (editing < 0 && data.phrases.length >= 200) { alert('常用句最多 200 筆。'); return; }
-  updatePhrases(editing < 0 ? 'add' : 'edit', editing, text); resetEditor();
+  updatePhrases(editing < 0 ? 'add' : 'edit', editing, text);
+  resetEditor();
+  el('editor').close();
 };
-el('delete-all').onclick = () => {
-  if (confirm('確定清除全部常用句？此操作無法復原。')) {
-    data.phrases = []; persist(); resetEditor(); renderEditor(); renderPhrases();
+el('delete-phrase').onclick = () => {
+  if (editing < 0) return;
+  if (confirm('確定刪除這句常用句？')) {
+    updatePhrases('delete', editing);
+    resetEditor();
+    el('editor').close();
   }
 };
 function renderSettings() {
-  for (const key of ['mode', 'theme', 'size', 'speed']) el(key).value = data.settings[key];
+  for (const key of ['mode', 'theme', 'size']) el(key).value = data.settings[key];
   el('size-value').textContent = sizeNames[data.settings.size] + '（每行約 ' + data.settings.size + ' 字）';
-  el('speed-value').textContent = '第 ' + data.settings.speed + ' 檔';
   el('idle-minutes').value = data.settings.idleMinutes;
   el('vertical').checked = data.settings.vertical;
+  el('settings-version').textContent = '版本 ' + globalThis.APP_VERSION;
 }
 el('open-settings').onclick = () => el('settings').showModal();
 el('close-settings').onclick = () => el('settings').close();
 el('idle-minutes').onchange = () => { data.settings.idleMinutes = Number(el('idle-minutes').value); persist(); };
 el('vertical').onchange = () => { data.settings.vertical = el('vertical').checked; persist(); };
-for (const key of ['mode', 'theme', 'size', 'speed']) {
+for (const key of ['mode', 'theme', 'size']) {
   el(key).addEventListener('input', () => {
-    data.settings[key] = ['size', 'speed'].includes(key) ? Number(el(key).value) : el(key).value;
+    data.settings[key] = key === 'size' ? Number(el(key).value) : el(key).value;
     persist(); renderSettings();
   });
 }
+el('reset-hints').onclick = () => {
+  writeLocal('ting-display-hints-seen', '');
+  notice('已重置操作提示。');
+};
+el('clear-all-data').onclick = () => {
+  if (!confirm('確定清除所有常用句、草稿與設定？此操作無法復原。')) return;
+  try { storage.removeItem?.('ting-display-v1'); storage.removeItem?.(DRAFT_KEY); storage.removeItem?.('ting-display-hints-seen'); } catch {}
+  data = loadData(storage);
+  el('message').value = ''; updateInput();
+  renderPhrases(); renderSettings(); notice('已清除全部資料。');
+};
 el('export').onclick = () => {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -153,7 +210,7 @@ el('quick-add').onclick = () => {
   data = updated; renderPhrases(); quickNotice('已新增至常用句。');
 };
 el('message').oninput = () => { updateInput(); writeLocal(DRAFT_KEY, el('message').value); };
-el('show').onclick = () => start(el('message').value, 'typed');
+el('show').onclick = () => { el('typing-dialog').close(); start(el('message').value, 'typed'); };
 el('clear').onclick = () => {
   if (!el('message').value || confirm('確定清除目前輸入？')) {
     el('message').value = ''; updateInput(); writeLocal(DRAFT_KEY, '');
@@ -380,10 +437,18 @@ function start(text, source) {
   if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
   requestFullscreen();
 }
+function updateOnlineState() {
+  const offline = navigator.onLine === false;
+  el('start-voice').classList.toggle('is-offline', offline);
+  el('secondary-actions').classList.toggle('is-offline', offline);
+  el('start-voice-label').textContent = offline ? '目前離線，改用打字' : '開始講話';
+  el('start-voice-sub').textContent = offline ? '點此打開打字展示' : '直接進入跑馬燈聆聽';
+}
+window.addEventListener('online', updateOnlineState);
+window.addEventListener('offline', updateOnlineState);
 el('start-voice').onclick = () => {
+  if (navigator.onLine === false) { el('typing-dialog').showModal(); return; }
   if (!Recognition) { notice('此環境不支援語音辨識，請使用打字展示。'); return; }
-  if (navigator.onLine === false) { notice('語音辨識需要網路。'); return; }
-  if (!confirm('語音辨識需要網路，聲音可能由瀏覽器供應商的服務處理。確定開啟？')) return;
   start('', 'voice');
 };
 function step(delta) {
@@ -532,7 +597,8 @@ document.addEventListener('keydown', event => {
 window.addEventListener('resize', () => reconfigure());
 el('app-version').textContent = '版本 ' + globalThis.APP_VERSION;
 el('message').value = readLocal(DRAFT_KEY, '');
-renderPhrases(); renderSettings(); updateInput();
+renderPhrases(); renderSettings(); updateInput(); updateOnlineState();
+el('check-update').onclick = () => { notice('目前已嘗試檢查更新。若無反應代表目前為最新版本或無網路。'); };
 
 // 更新模塊。新版完成安裝後由使用者確認啟用，展示期間保留目前畫面。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

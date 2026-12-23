@@ -1,8 +1,8 @@
 /* 畫面呈現模塊。輸入為狀態與使用者操作，輸出為響應式畫面。注意觸控目標大小與高對比。 */
 :root {
   font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
-  color: #183631;
-  background: #edf3ef;
+  color: #252922;
+  background: #f5f0e6;
   color-scheme: light;
   line-height: 1.5;
 }
@@ -13,17 +13,33 @@ button, textarea, select, input { font: inherit; }
 button, select { min-height: 44px; }
 button { min-width: 44px; }
 button {
-  border: 1px solid #9bafa7;
+  border: 1px solid #8b8e81;
   border-radius: 12px;
-  background: #fff;
-  color: #183631;
+  background: #fbf8f1;
+  color: #252922;
   padding: .55rem 1rem;
   cursor: pointer;
   touch-action: manipulation;
 }
-button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #b16b00; outline-offset: 2px; }
+button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #9a5800; outline-offset: 2px; }
 button:disabled { opacity: .48; cursor: default; }
-button.primary { background: #176c5e; color: white; border-color: #176c5e; font-weight: 700; }
+button.primary { background: #1c5a4c; color: #f5f0e6; border-color: #1c5a4c; font-weight: 700; }
+button.danger { background: #8f2424; color: #f5f0e6; border-color: #8f2424; font-weight: 700; }
+.home-actions { display: grid; gap: 16px; margin-top: 8px; }
+.hero-voice {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-height: 34vh; border-radius: 24px; padding: 24px 16px;
+  background: #1c5a4c; color: #f5f0e6; border: 2px solid #16473c;
+  font-size: clamp(1.6rem, 6vw, 2.2rem); font-weight: 700;
+  box-shadow: 0 6px 18px #2529221a;
+}
+.hero-icon { font-size: clamp(2.4rem, 9vw, 3.2rem); line-height: 1; }
+.hero-sub { font-size: 1rem; font-weight: 500; opacity: .92; }
+.hero-voice.is-offline { background: #5a594f; border-color: #46453d; color: #f5f0e6; }
+.secondary-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.secondary-btn { min-height: 64px; font-size: 1.15rem; font-weight: 700; border-radius: 16px; }
+.secondary-actions.is-offline #open-typing { order: -1; background: #1c5a4c; color: #f5f0e6; border-color: #1c5a4c; }
+.settings-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid #d7d1c3; }
 #home { width: min(100%, 760px); margin: auto; padding: max(20px, env(safe-area-inset-top)) 16px 30px; }
 .mast, .heading, .row { display: flex; align-items: center; gap: 12px; }
 .mast { margin: 8px 0 24px; }
