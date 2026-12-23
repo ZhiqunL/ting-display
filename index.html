@@ -18,6 +18,11 @@
       <div><h1>聽無來看覓</h1><p>面對面交談的大字展示</p></div>
       <button id="open-settings" class="gear" aria-label="展示設定與備份">⚙</button>
     </header>
+    <section class="card">
+      <h2>語音展示</h2>
+      <p class="hint">聆聽說話並以跑馬燈呈現文字。</p>
+      <button id="start-voice" class="primary">開始聆聽</button>
+    </section>
     <section class="card" aria-labelledby="write-title">
       <h2 id="write-title">打字展示</h2>
       <label for="message">輸入要給對方看的文字</label>
@@ -35,24 +40,23 @@
     <footer>文字與設定儲存在此瀏覽器。 <span id="app-version"></span></footer>
   </main>
   <dialog id="settings">
-      <div class="heading"><h2>展示設定與備份</h2><button id="close-settings">完成</button></div>
+      <div class="heading"><button id="close-settings">← 返回</button><h2>展示設定與備份</h2></div>
       <p id="settings-notice" role="status" aria-live="polite"></p>
       <div class="settings">
         <label>展示模式 <select id="mode"><option value="large">大字展示</option><option value="marquee">跑馬燈</option></select></label>
-        <label>高對比配色 <select id="theme"><option value="dark">黑底白字</option><option value="light">白底黑字</option><option value="yellow">黑底黃字</option></select></label>
+        <label>高對比配色 <select id="theme"><option value="light">暖白底深字</option><option value="dark">炭灰底淺字</option><option value="yellow">炭灰底黃字</option></select></label>
         <label>字體大小
           <select id="size"><option value="4">特大（每行約 4 字）</option><option value="5">大（每行約 5 字）</option><option value="6">中（每行約 6 字）</option><option value="8">小（每行約 8 字）</option><option value="10">特小（每行約 10 字）</option></select>
           <output id="size-value"></output>
         </label>
-        <label>跑馬燈速度 <input id="speed" type="range" min="1" max="5" step="0.5"><output id="speed-value"></output></label>
-        <label><input id="idle-dim" type="checkbox"> 閒置時自動降亮</label>
-        <label>語音速度下限 <input id="speech-min" type="number" min="0.5" max="10" step="0.5"> 字／秒</label>
-        <label>語音速度上限 <input id="speech-max" type="number" min="0.5" max="10" step="0.5"> 字／秒</label>
+        <label>跑馬燈速度 <select id="speed"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select><output id="speed-value"></output></label>
+        <label>閒置自動降亮 <select id="idle-minutes"><option value="1">1 分鐘</option><option value="3">3 分鐘</option><option value="5">5 分鐘</option><option value="0">永不</option></select></label>
+        <label><input id="vertical" type="checkbox"> 大字直排</label>
         <div class="row"><button id="export">匯出 JSON</button><button id="import">匯入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden></div>
       </div>
   </dialog>
   <dialog id="editor">
-    <div class="heading"><h2>管理常用句</h2><button id="close-editor">完成</button></div>
+    <div class="heading"><button id="close-editor">← 返回</button><h2>管理常用句</h2></div>
     <label for="phrase-input">新增或編輯句子</label>
     <textarea id="phrase-input" rows="3" maxlength="50000"></textarea>
     <div class="row"><button id="save-phrase" class="primary">新增句子</button><button id="cancel-edit" hidden>取消編輯</button></div>
@@ -64,20 +68,22 @@
       <div id="viewport"><div id="display-text"></div></div>
       <div id="speech-view" hidden><div id="speech-line"><span id="speech-final"></span><span id="speech-interim"></span></div></div>
       <div id="display-hint" hidden aria-hidden="true"></div>
-      <button id="phrase-bubble" aria-label="開啟常用句">☷</button>
-      <div id="phrase-overlay" hidden><section id="phrase-panel" aria-label="選擇常用句"><h2>常用句</h2><div id="display-phrases"></div></section></div>
+      <div id="phrase-overlay" class="display-panel" hidden><section id="phrase-panel" aria-label="選擇常用句"><button id="close-phrases">← 返回</button><h2>常用句</h2><div id="display-phrases"></div></section></div>
+      <div id="adjust-panel" class="display-panel" hidden><section><button id="close-adjust">← 返回</button><h2 id="adjust-title"></h2><div id="adjust-content"></div></section></div>
       <div id="idle-shade" hidden></div>
-      <span id="listening-indicator" hidden aria-label="聆聽中">🎙</span>
+      <span id="listening-indicator" hidden><i></i> 聆聽中</span>
+      <div id="voice-controls" hidden><p id="review-hint" hidden>已暫停，滑動可回看 · 左右滑動可回看前面的字</p><button id="voice-toggle">■ 停止</button><button id="latest" hidden>回到最新</button></div>
       <p id="speech-notice" role="status" aria-live="polite" hidden></p>
       <div id="controls" class="controls">
-        <button id="exit">返回</button>
+        <button id="exit">結束展示</button>
+        <button id="open-phrases">常用句</button>
+        <button id="display-theme">配色</button>
         <button id="rotate">旋轉 90°</button>
-        <span><button id="size-minus" aria-label="縮小字體">字體 −</button><span id="current-size"></span><button id="size-plus" aria-label="放大字體">字體 ＋</button></span>
-        <span id="marquee-controls" hidden><button id="slower">速度 −</button><span id="current-speed"></span><button id="faster">速度 ＋</button><button id="microphone" aria-label="開啟語音輸入">🎙</button></span>
+        <button id="display-size">字體 <span id="current-size"></span></button>
+        <span id="marquee-controls" hidden><button id="display-speed">速度 <span id="current-speed"></span></button></span>
+        <button id="display-vertical" hidden>直排</button>
       </div>
-      <nav id="segment-controls" class="segment-nav" hidden aria-label="段落導航">
-        <button id="prev">上一段</button><span id="page-count" aria-live="polite"></span><button id="next">下一段</button>
-      </nav>
+      <span id="page-count" hidden aria-live="polite"></span>
     </div>
   </section>
   <script defer src="./version.js"></script>

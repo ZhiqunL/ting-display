@@ -6,22 +6,29 @@
     constructor() { this.reset(); }
     reset(width = 0, measure = () => 1) {
       this.chars = []; this.finalCount = 0; this.locked = 0; this.widths = [0];
+      this.gaps = new Map(); this.spacers = new Map(); this.quiet = 0;
+      this.paused = false; this.latest = 0;
       // 右側保留一屏寬，讓辨識修正在文字進場前完成。
-      this.origin = width; this.offset = width * 2; this.speed = 0; this.setMeasure(measure);
+      this.origin = width; this.offset = width * 2; this.setMeasure(measure);
     }
     setMeasure(measure) { this.measure = measure; this.widthCache = new Map(); }
     measureChars() {
       this.widths = [0];
-      for (const char of this.chars) {
+      for (const [index, char] of this.chars.entries()) {
+        this.widths[index] += this.spacers.get(index) ?? 0;
         if (!this.widthCache.has(char)) this.widthCache.set(char, Math.max(0, this.measure(char)));
-        this.widths.push(this.widths.at(-1) + this.widthCache.get(char));
+        this.widths.push(this.widths.at(-1) + (this.gaps.get(index) ?? this.widthCache.get(char)));
       }
     }
     resize(width, measure, ratio = 1) {
       this.offset = width + (this.offset - this.origin) * ratio;
+      for (const [index, gap] of this.gaps) this.gaps.set(index, gap * ratio);
+      for (const [index, gap] of this.spacers) this.spacers.set(index, gap * ratio);
       this.origin = width; this.setMeasure(measure); this.measureChars(); this.lockEntered();
+      if (this.paused) this.pause();
     }
     update(finals, interim) {
+      const previous = [...this.chars], previousTail = this.offset + this.widths.at(-1);
       // 已進場字元沿用原文，辨識修正僅套用至尚未進場的尾端。
       const fixed = this.chars.slice(0, this.locked);
       let confirmed = this.chars.slice(0, this.finalCount);
@@ -36,23 +43,52 @@
       const draft = characters(interim.trim());
       const target = confirmed.concat(confirmed.length && draft.length ? ['\u3000'] : [], draft);
       this.chars = fixed.concat(target.slice(fixed.length));
-      this.measureChars(); this.lockEntered();
+      // 新語句從右側預留一屏距離進場，保留先前文字供回看。
+      for (const index of this.gaps.keys()) if (index >= this.chars.length) this.gaps.delete(index);
+      for (const index of this.spacers.keys()) if (index >= this.chars.length) this.spacers.delete(index);
+      this.measureChars();
+      const gapIndex = this.chars.lastIndexOf('\u3000');
+      if (gapIndex >= this.locked && gapIndex >= 0 && !this.gaps.has(gapIndex)) {
+        const left = this.offset + this.widths[gapIndex];
+        this.gaps.set(gapIndex, Math.max(this.measure('\u3000'), this.origin * 2 - left));
+        this.measureChars();
+      }
+      if (this.quiet >= 1.5 && previous.length && this.chars.length > previous.length &&
+          previous.every((char, index) => this.chars[index] === char) &&
+          this.chars[previous.length] !== '\u3000') {
+        this.spacers.set(previous.length, Math.max(0, this.origin * 2 - previousTail));
+        this.measureChars();
+      }
+      if (this.chars.join('') !== previous.join('')) this.quiet = 0;
+      this.lockEntered();
     }
     lockEntered() {
       while (this.locked < this.chars.length && this.widths[this.locked] + this.offset < this.origin) this.locked++;
     }
-    tick(seconds, font, min, max) {
+    tick(seconds, font, speed) {
+      if (this.paused) return;
       const dt = Math.max(0, Math.min(.1, seconds));
+      this.quiet += dt;
       const width = this.widths.at(-1);
       if (!width) return;
-      const travelled = Math.max(0, this.origin * 2 - this.offset);
-      const backlog = Math.max(0, width - travelled) / Math.max(1, font);
-      const target = min + (max - min) * Math.min(1, backlog / 4);
-      this.speed = this.speed ? this.speed + (target - this.speed) * (1 - Math.exp(-dt / .25)) : min;
-      this.speed = Math.max(min, Math.min(max, this.speed));
-      this.offset = Math.max(-width, Math.min(this.origin * 2, this.offset - dt * font * this.speed));
+      this.offset = Math.max(-width, this.offset - dt * font * speed);
       this.lockEntered();
     }
+    pause() {
+      this.paused = true;
+      // 回看時縮去進場用的空白，讓先前語句連續可讀。
+      this.gaps.clear(); this.spacers.clear(); this.measureChars();
+      const width = this.widths.at(-1);
+      this.latest = width <= this.origin ? (this.origin - width) / 2 : this.origin - width;
+      this.offset = this.latest;
+    }
+    pan(delta) {
+      if (!this.paused) return;
+      if (this.widths.at(-1) <= this.origin) return;
+      this.offset = Math.max(this.latest, Math.min(0, this.offset + delta));
+    }
+    goLatest() { if (this.paused) this.offset = this.latest; }
+    get atLatest() { return Math.abs(this.offset - this.latest) < 1; }
     get confirmed() { return this.chars.slice(0, this.finalCount).join(''); }
     get interimText() { return this.chars.slice(this.finalCount).join(''); }
     get text() { return this.chars.join(''); }

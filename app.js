@@ -8,9 +8,9 @@
 const {
   createMessage, changePhrases, addUniquePhrase, validPhrase, validateData, loadData, saveData,
   createDisplayState, openDisplay, reflowDisplay, goToSegment, balancedLines, FONT_LEVELS,
-  advanceMarquee, screenTapAction, landscapeSize
+  advanceMarquee, screenTapAction, landscapeSize, SPEED_LEVELS
 } = globalThis.DisplayCore;
-const { DIM_MS, RELEASE_MS, bubblePosition, stagePoint, isDrag } = globalThis.DisplayTools;
+const { stagePoint, isDrag } = globalThis.DisplayTools;
 const { SpeechStream, createSpeechController } = globalThis.SpeechTools;
 
 const el = id => document.getElementById(id);
@@ -29,7 +29,7 @@ let wakeRequest = 0, orientationRequest = 0, orientationLocked = false;
 let quickNoticeTimer = 0;
 let controlsVisible = true;
 const sizeNames = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
-const DRAFT_KEY = 'ting-display-draft', HINT_KEY = 'ting-display-hint-seen', BUBBLE_KEY = 'ting-display-bubble';
+const DRAFT_KEY = 'ting-display-draft';
 function readLocal(key, fallback) { try { return storage.getItem(key) ?? fallback; } catch { return fallback; } }
 function writeLocal(key, value) { try { storage.setItem(key, String(value)); } catch {} }
 
@@ -100,28 +100,14 @@ el('delete-all').onclick = () => {
 function renderSettings() {
   for (const key of ['mode', 'theme', 'size', 'speed']) el(key).value = data.settings[key];
   el('size-value').textContent = sizeNames[data.settings.size] + '（每行約 ' + data.settings.size + ' 字）';
-  el('speed-value').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
-  el('idle-dim').checked = data.settings.idleDim;
-  el('speech-min').value = data.settings.speechMin;
-  el('speech-max').value = data.settings.speechMax;
+  el('speed-value').textContent = '第 ' + data.settings.speed + ' 檔';
+  el('idle-minutes').value = data.settings.idleMinutes;
+  el('vertical').checked = data.settings.vertical;
 }
 el('open-settings').onclick = () => el('settings').showModal();
 el('close-settings').onclick = () => el('settings').close();
-el('idle-dim').addEventListener('input', () => { data.settings.idleDim = el('idle-dim').checked; persist(); });
-for (const [id, key] of [['speech-min', 'speechMin'], ['speech-max', 'speechMax']]) {
-  el(id).addEventListener('change', () => {
-    const value = Number(el(id).value);
-    if (Number.isFinite(value) && value >= .5 && value <= 10 && Number.isInteger(value * 2)) {
-      data.settings[key] = value;
-      if (data.settings.speechMin > data.settings.speechMax) {
-        if (key === 'speechMin') data.settings.speechMax = value;
-        else data.settings.speechMin = value;
-      }
-      persist();
-    }
-    renderSettings();
-  });
-}
+el('idle-minutes').onchange = () => { data.settings.idleMinutes = Number(el('idle-minutes').value); persist(); };
+el('vertical').onchange = () => { data.settings.vertical = el('vertical').checked; persist(); };
 for (const key of ['mode', 'theme', 'size', 'speed']) {
   el(key).addEventListener('input', () => {
     data.settings[key] = ['size', 'speed'].includes(key) ? Number(el(key).value) : el(key).value;
@@ -176,62 +162,40 @@ el('clear').onclick = () => {
 
 async function acquireWakeLock() {
   const request = ++wakeRequest;
-  if (!('wakeLock' in navigator)) { notice('此瀏覽器不支援展示時保持亮屏。'); return; }
+  if (!navigator.wakeLock) return;
   try {
     const lock = await navigator.wakeLock.request('screen');
     if (!display.message || request !== wakeRequest) { await lock.release(); return; }
     wakeLock = lock;
     lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
-  } catch { if (display.message && request === wakeRequest) notice('瀏覽器未允許保持亮屏。'); }
+  } catch {}
 }
 async function releaseWakeLock() {
   ++wakeRequest;
   const lock = wakeLock; wakeLock = null;
   if (lock) { try { await lock.release(); } catch {} }
 }
-document.addEventListener('visibilitychange', () => {
-  if (!display.message) return;
-  if (document.visibilityState === 'visible') {
-    resetIdle(); if (!wakeLock) acquireWakeLock();
-  } else if (speechActive) stopSpeech();
-});
-// 閒置計時只由操作重設，跑馬燈動畫不算操作。
 let idleTimer = 0, idleLevel = 'bright';
 function resetIdle() {
   clearTimeout(idleTimer);
-  const wasReleased = idleLevel === 'release';
+  const released = idleLevel === 'release';
   idleLevel = 'bright'; el('idle-shade').hidden = true;
-  if (wasReleased && display.message) acquireWakeLock();
-  if (!display.message || !data.settings.idleDim) return;
+  if (released && display.message) acquireWakeLock();
+  if (!display.message || !data.settings.idleMinutes) return;
   idleTimer = setTimeout(() => {
     idleLevel = 'dim'; el('idle-shade').hidden = false;
     if (display.mode !== 'marquee') idleTimer = setTimeout(() => {
       idleLevel = 'release'; releaseWakeLock();
-    }, RELEASE_MS - DIM_MS);
-  }, DIM_MS);
+    }, 120000);
+  }, data.settings.idleMinutes * 60000);
 }
-el('display').addEventListener('pointerdown', () => {
-  if (display.message) resetIdle();
-}, true);
-el('display').addEventListener('click', () => { el('display-hint').hidden = true; }, true);
-function showDisplayHint() {
-  let seen;
-  try { seen = JSON.parse(readLocal(HINT_KEY, '{}')) || {}; } catch { seen = {}; }
-  const mode = display.mode === 'marquee' ? 'marquee' : 'large';
-  if (seen[mode]) return;
-  seen[mode] = true; writeLocal(HINT_KEY, JSON.stringify(seen));
-  const hint = el('display-hint');
-  hint.replaceChildren();
-  if (mode === 'marquee') {
-    hint.className = ''; hint.textContent = '點一下暫停／繼續 · 長按顯示控制';
-  } else {
-    hint.className = 'hint-three';
-    for (const label of ['點左邊上一段', '長按顯示控制', '點右邊下一段']) {
-      const part = document.createElement('span'); part.textContent = label; hint.append(part);
-    }
-  }
-  hint.hidden = false;
-}
+document.addEventListener('visibilitychange', () => {
+  if (!display.message) return;
+  if (document.visibilityState === 'visible') {
+    resetIdle(); if (!wakeLock) acquireWakeLock();
+  } else if (voiceListening) pauseVoice();
+});
+el('display').addEventListener('pointerdown', resetIdle, true);
 function showControls() {
   controlsVisible = true;
   el('stage').classList.toggle('controls-hidden', false);
@@ -242,25 +206,9 @@ function hideControls() {
   el('stage').classList.toggle('controls-hidden', true);
   clearTimeout(controlTimer);
 }
-function start(text, source) {
-  const message = createMessage(text, source);
-  const size = landscapeSize(innerWidth, innerHeight);
-  const next = openDisplay(display, message, data.settings, size.width, size.height);
-  if (next === display) return;
-  display = next; offset = 0; lastTime = 0; remaining = 0;
-  el('home').hidden = true; el('display').hidden = false;
-  el('display').classList.toggle('landscape-fallback', size.rotated);
-  el('stage').className = data.settings.theme;
-  offset = display.metrics.areaWidth;
-  renderDisplay(); showControls(); acquireWakeLock(); resetIdle(); showDisplayHint(); placeBubble();
-  updateSpeechButton();
-  if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
-  // 必須在點擊事件中要求全螢幕；拒絕時仍可使用展示。
-  requestFullscreen();
-}
 function requestFullscreen() {
   const request = ++orientationRequest;
-  const enter = async () => {
+  (async () => {
     try {
       if (!document.fullscreenElement && el('display').requestFullscreen) await el('display').requestFullscreen();
       if (request !== orientationRequest || !display.message || !document.fullscreenElement) return;
@@ -269,9 +217,8 @@ function requestFullscreen() {
       await orientation.lock('landscape');
       if (request !== orientationRequest || !display.message) { orientation.unlock(); return; }
       orientationLocked = true;
-    } catch {} // 不支援或拒絕鎖定時維持裝置目前方向。
-  };
-  enter();
+    } catch {}
+  })();
 }
 function releaseOrientation() {
   ++orientationRequest;
@@ -283,200 +230,8 @@ function releaseOrientation() {
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement) releaseOrientation();
 });
-function renderDisplay() {
-  if (!display.message) return;
-  const text = el('display-text');
-  text.textContent = display.parts[display.index] ?? '';
-  el('page-count').textContent = (display.index + 1) + ' / ' + display.parts.length;
-  el('prev').disabled = display.index === 0;
-  el('next').disabled = display.index >= display.parts.length - 1;
-  const box = el('viewport');
-  box.style.width = display.metrics.areaWidth + 'px';
-  box.style.height = display.metrics.areaHeight + 'px';
-  box.style.transform = 'translate(-50%, -50%) rotate(' + display.rotation + 'deg)';
-  const speechBox = el('speech-view');
-  speechBox.style.width = box.style.width; speechBox.style.height = box.style.height;
-  speechBox.style.transform = box.style.transform;
-  speechBox.style.fontSize = display.metrics.font + 'px';
-  text.style.fontSize = display.metrics.font + 'px';
-  el('segment-controls').hidden = display.mode !== 'segments';
-  el('marquee-controls').hidden = display.mode !== 'marquee';
-  box.classList.toggle('marquee', display.mode === 'marquee');
-  el('current-size').textContent = sizeNames[data.settings.size];
-  el('current-speed').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
-  if (display.mode === 'marquee') {
-    text.textContent = display.message.text.replace(/[\r\n]+/g, ' ');
-    text.style.transform = 'translateX(' + offset + 'px)';
-    return;
-  }
-  text.style.transform = '';
-  text.textContent = balancedLines(display.parts[display.index] ?? '', display.metrics.perLine).join('\n');
-}
-function animate(time) {
-  if (!display.message || display.mode !== 'marquee') return;
-  if (!display.paused) {
-    const text = el('display-text');
-    if (speechActive) {
-      if (lastTime) {
-        const font = display.metrics.font;
-        stream.tick(Math.max(0, time - lastTime) / 1000, font, data.settings.speechMin, data.settings.speechMax);
-      }
-      el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
-    } else if (lastTime) {
-      const next = advanceMarquee({ offset, remaining }, Math.max(0, time - lastTime),
-        display.metrics.areaWidth, text.scrollWidth, display.metrics.font, data.settings.speed);
-      offset = next.offset; remaining = next.remaining;
-    }
-    if (!speechActive) text.style.transform = 'translateX(' + offset + 'px)';
-  }
-  lastTime = time; frame = requestAnimationFrame(animate);
-}
-function togglePlayback() {
-  display.paused = !display.paused; lastTime = 0;
-}
-function adjustSpeed(delta) {
-  data.settings.speed = Math.max(1, Math.min(5, data.settings.speed + delta));
-  persist(); renderSettings();
-  el('current-speed').textContent = data.settings.speed.toFixed(1) + ' 字／秒';
-}
-el('slower').onclick = () => adjustSpeed(-.5);
-el('faster').onclick = () => adjustSpeed(.5);
-function step(delta) {
-  display = goToSegment(display, delta); renderDisplay();
-}
-el('prev').onclick = () => step(-1);
-el('next').onclick = () => step(1);
-function reconfigure(rotation = display.rotation) {
-  if (!display.message) return;
-  const old = display.metrics;
-  const travelled = display.mode === 'marquee' ? (old.areaWidth - offset) / old.font : 0;
-  const size = landscapeSize(innerWidth, innerHeight);
-  el('display').classList.toggle('landscape-fallback', size.rotated);
-  display = reflowDisplay(display, data.settings, size.width, size.height, rotation);
-  if (display.mode === 'marquee') offset = display.metrics.areaWidth - travelled * display.metrics.font;
-  if (speechActive) {
-    stream.resize(display.metrics.areaWidth, speechMeasure(display.metrics.font), display.metrics.font / old.font);
-    el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
-  }
-  lastTime = 0;
-  renderDisplay(); placeBubble();
-}
-el('rotate').onclick = () => reconfigure((display.rotation + 90) % 360);
-function adjustSize(delta) {
-  const index = FONT_LEVELS.indexOf(data.settings.size);
-  data.settings.size = FONT_LEVELS[Math.max(0, Math.min(FONT_LEVELS.length - 1, index + delta))];
-  persist(); renderSettings(); reconfigure();
-}
-el('size-minus').onclick = () => adjustSize(1);
-el('size-plus').onclick = () => adjustSize(-1);
-// 觸控模塊。長按切換控制列，短按依展示模式執行，避免長按後再觸發點擊。
-let pressTimer = 0, press = null, suppressClick = false;
-function toggleControls() { controlsVisible ? hideControls() : showControls(); }
-function cancelPress() { clearTimeout(pressTimer); press = null; }
-el('stage').addEventListener('pointerdown', event => {
-  if (!display.message || (event.button !== undefined && event.button !== 0)) return;
-  cancelPress(); suppressClick = false;
-  press = { x: event.clientX, y: event.clientY, id: event.pointerId };
-  pressTimer = setTimeout(() => { suppressClick = true; toggleControls(); }, 500);
-});
-el('stage').addEventListener('pointermove', event => {
-  if (press && press.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) cancelPress();
-});
-for (const name of ['pointerup', 'pointercancel', 'pointerleave']) el('stage').addEventListener(name, cancelPress);
-el('stage').addEventListener('contextmenu', event => event.preventDefault());
-el('stage').addEventListener('click', event => {
-  if (!display.message) return;
-  if (suppressClick) { suppressClick = false; return; }
-  const rect = el('stage').getBoundingClientRect();
-  const rotated = landscapeSize(innerWidth, innerHeight).rotated;
-  const x = rotated ? event.clientY - rect.top : event.clientX - rect.left;
-  const action = screenTapAction(display.mode, x, display.metrics.areaWidth);
-  if (action === 'pause') togglePlayback();
-  else step(action === 'previous' ? -1 : 1);
-});
-for (const id of ['controls', 'segment-controls']) {
-  el(id).addEventListener('pointerdown', event => event.stopPropagation());
-  el(id).addEventListener('click', event => { event.stopPropagation(); if (display.message) showControls(); });
-}
-// 常用句氣泡以邊緣與高度比例儲存位置，旋轉後重新吸附。
-let bubbleSaved;
-try { bubbleSaved = JSON.parse(readLocal(BUBBLE_KEY, '{}')); } catch { bubbleSaved = {}; }
-let bubbleSide = bubbleSaved?.side === 'left' ? 'left' : 'right';
-let bubbleFraction = Number.isFinite(bubbleSaved?.fraction) ? bubbleSaved.fraction : .65;
-let drag = null, dragged = false;
-function bubbleSize() { return landscapeSize(innerWidth, innerHeight); }
-function placeBubble() {
-  if (!display.message) return;
-  const size = bubbleSize();
-  const pos = bubblePosition(size.width, size.height, bubbleSide, bubbleFraction,
-    display.mode === 'segments' ? size.height - 96 : null);
-  el('phrase-bubble').style.left = (pos.x - 28) + 'px';
-  el('phrase-bubble').style.top = (pos.y - 28) + 'px';
-}
-function bubblePoint(event) {
-  return stagePoint(event, el('stage').getBoundingClientRect(), bubbleSize().rotated);
-}
-const bubble = el('phrase-bubble');
-bubble.addEventListener('pointerdown', event => {
-  event.stopPropagation();
-  if (event.button !== undefined && event.button !== 0) return;
-  dragged = false; drag = { point: bubblePoint(event), id: event.pointerId };
-  bubble.setPointerCapture?.(event.pointerId);
-});
-bubble.addEventListener('pointermove', event => {
-  if (!drag || drag.id !== event.pointerId) return;
-  const point = bubblePoint(event), size = bubbleSize();
-  if (!dragged && !isDrag(drag.point, point)) return;
-  dragged = true;
-  bubble.style.left = Math.max(0, Math.min(size.width - 56, point.x - 28)) + 'px';
-  bubble.style.top = Math.max(0, Math.min(size.height - 56, point.y - 28)) + 'px';
-});
-function finishDrag(event) {
-  if (!drag || drag.id !== event.pointerId) return;
-  if (dragged) {
-    const point = bubblePoint(event), size = bubbleSize();
-    bubbleSide = point.x < size.width / 2 ? 'left' : 'right';
-    bubbleFraction = point.y / size.height;
-    placeBubble();
-    const pos = bubblePosition(size.width, size.height, bubbleSide, bubbleFraction,
-      display.mode === 'segments' ? size.height - 96 : null);
-    bubbleFraction = pos.fraction;
-    writeLocal(BUBBLE_KEY, JSON.stringify({ side: bubbleSide, fraction: bubbleFraction }));
-  }
-  drag = null;
-}
-for (const name of ['pointerup', 'pointercancel']) bubble.addEventListener(name, finishDrag);
-function closePhrasePanel() { el('phrase-overlay').hidden = true; }
-function openPhrasePanel() {
-  const list = el('display-phrases'); list.replaceChildren();
-  data.phrases.forEach(text => list.append(button(text, () => { switchPhrase(text); closePhrasePanel(); })));
-  if (!data.phrases.length) list.textContent = '尚無常用句。';
-  el('phrase-overlay').hidden = false;
-}
-bubble.addEventListener('click', event => {
-  event.stopPropagation();
-  if (dragged) { dragged = false; return; }
-  openPhrasePanel();
-});
-el('phrase-overlay').addEventListener('pointerdown', event => event.stopPropagation());
-el('phrase-overlay').addEventListener('click', event => {
-  event.stopPropagation(); if (event.target === el('phrase-overlay')) closePhrasePanel();
-});
-function switchPhrase(text) {
-  const message = createMessage(text, 'phrase');
-  if (!message || !display.message) return;
-  if (speechActive) stopSpeech();
-  cancelAnimationFrame(frame);
-  const size = bubbleSize(), rotation = display.rotation;
-  display = openDisplay(createDisplayState(), message, data.settings, size.width, size.height, rotation);
-  offset = display.metrics.areaWidth; remaining = 0; lastTime = 0;
-  renderDisplay(); placeBubble(); updateSpeechButton(); resetIdle(); showControls();
-  if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
-}
-
-// 語音僅在跑馬燈中啟用，確認後交由瀏覽器的雲端辨識服務處理。
+let voiceMode = false, voiceListening = false;
 const stream = new SpeechStream();
-let speechActive = false, speechNoticeTimer = 0;
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 let measureContext;
 function speechMeasure(font) {
@@ -490,81 +245,289 @@ function speechMeasure(font) {
   }
   return char => measureContext ? measureContext.measureText(char).width : font * (/^[\x00-\x7f]$/u.test(char) ? .58 : 1);
 }
-function speechNotice(text, persistent = false) {
-  const notice = el('speech-notice'); notice.textContent = text; notice.hidden = false;
-  clearTimeout(speechNoticeTimer);
-  if (!persistent) speechNoticeTimer = setTimeout(() => { notice.hidden = true; }, 4000);
-}
-// 僅修改有變動的文字尾端，保留文字流與捲動位置。
-function speechText(element, value) {
-  const node = element.firstChild;
-  if (node?.nodeType === 3) {
-    const old = node.data;
-    let common = 0;
-    while (common < old.length && common < value.length && old[common] === value[common]) common++;
-    if (common !== old.length || common !== value.length) node.replaceData(common, old.length - common, value.slice(common));
-  } else if (element.textContent !== value) element.textContent = value;
-}
 function renderSpeech() {
-  speechText(el('speech-final'), stream.confirmed);
-  speechText(el('speech-interim'), stream.interimText);
+  const line = el('speech-line');
+  line.replaceChildren();
+  let start = 0;
+  function append(end) {
+    if (end <= start) return;
+    const span = document.createElement('span');
+    span.className = start < stream.finalCount ? 'confirmed' : 'interim';
+    span.style.left = stream.widths[start] + 'px';
+    span.textContent = stream.chars.slice(start, end).join('');
+    line.append(span);
+  }
+  for (let i = 0; i < stream.chars.length; i++) {
+    if (i === stream.finalCount || stream.gaps.has(i) || stream.spacers.has(i)) {
+      append(i);
+      start = stream.gaps.has(i) ? i + 1 : i;
+    }
+  }
+  append(stream.chars.length);
+  positionSpeech();
 }
-function updateSpeechButton() {
-  const button = el('microphone');
-  button.disabled = !Recognition;
-  button.textContent = speechActive ? '停止語音' : '🎙';
-  button.setAttribute?.('aria-label', speechActive ? '停止語音輸入' : '開啟語音輸入');
-  if (display.mode === 'marquee' && !Recognition) speechNotice('此環境不支援語音辨識，請使用打字展示。', true);
+function positionSpeech() {
+  el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
+  el('latest').hidden = voiceListening || stream.atLatest;
+}
+function updateVoiceControls() {
+  el('listening-indicator').hidden = !voiceMode || !voiceListening;
+  el('voice-controls').hidden = !voiceMode;
+  el('voice-toggle').textContent = voiceListening ? '■ 停止' : '▶ 清除重講';
+  el('review-hint').hidden = voiceListening;
+  if (voiceListening) el('latest').hidden = true;
+  else positionSpeech();
+}
+function pauseVoice() {
+  if (!voiceMode || !voiceListening) return;
+  voiceListening = false; speech.stop(); stream.pause();
+  positionSpeech(); updateVoiceControls();
+}
+function beginVoice() {
+  if (!Recognition || navigator.onLine === false) return;
+  voiceListening = true;
+  stream.reset(display.metrics.areaWidth, speechMeasure(display.metrics.font));
+  el('speech-notice').hidden = true;
+  lastTime = 0; renderSpeech(); updateVoiceControls(); speech.start();
 }
 const speech = createSpeechController({ Recognition,
   onResult(finals, interim) {
+    if (!voiceListening || !voiceMode) return;
     stream.update(finals, interim); renderSpeech();
   },
-  onStatus(listening) { el('listening-indicator').hidden = !listening; },
-  onError(message) { stopSpeech(); speechNotice(message); }
+  onStatus() {},
+  onError(message) {
+    pauseVoice();
+    el('speech-notice').textContent = message; el('speech-notice').hidden = false;
+  }
 });
-function stopSpeech() {
-  speechActive = false; speech.stop(); stream.reset();
-  el('speech-view').hidden = true; el('viewport').hidden = false;
-  if (display.message) {
-    offset = display.metrics.areaWidth; remaining = 0; lastTime = 0;
-    renderDisplay(); updateSpeechButton();
+el('voice-toggle').onclick = () => { voiceListening ? pauseVoice() : beginVoice(); };
+el('latest').onclick = () => { stream.goLatest(); positionSpeech(); };
+window.addEventListener('offline', () => {
+  if (voiceListening) {
+    pauseVoice(); el('speech-notice').textContent = '語音辨識需要網路。'; el('speech-notice').hidden = false;
+  }
+});
+function applyVertical() {
+  if (!display.message || voiceMode || data.settings.mode !== 'large' || !data.settings.vertical) return;
+  const m = display.metrics;
+  const font = Math.max(1, Math.floor(m.contentHeight / data.settings.size));
+  const columns = Math.max(1, Math.floor(m.contentWidth / (font * 1.3)));
+  const capacity = data.settings.size * columns;
+  const parts = globalThis.DisplayCore.splitText(display.message.text, capacity);
+  display = { ...display, mode: parts.length > 1 ? 'segments' : 'static', parts,
+    index: Math.min(display.index, Math.max(0, parts.length - 1)),
+    metrics: { ...m, font, perLine: data.settings.size, capacity } };
+}
+function renderDisplay() {
+  if (!display.message) return;
+  const box = el('viewport'), speechBox = el('speech-view'), text = el('display-text');
+  for (const item of [box, speechBox]) {
+    item.style.width = display.metrics.areaWidth + 'px';
+    item.style.height = display.metrics.areaHeight + 'px';
+    item.style.transform = 'translate(-50%, -50%) rotate(' + display.rotation + 'deg)';
+    item.style.fontSize = display.metrics.font + 'px';
+  }
+  text.style.fontSize = display.metrics.font + 'px';
+  box.hidden = voiceMode; speechBox.hidden = !voiceMode;
+  box.classList.toggle('marquee', display.mode === 'marquee');
+  box.classList.toggle('vertical', display.mode !== 'marquee' && data.settings.vertical);
+  el('marquee-controls').hidden = display.mode !== 'marquee';
+  el('display-vertical').hidden = display.mode === 'marquee';
+  el('display-vertical').textContent = data.settings.vertical ? '直排 ✓' : '直排';
+  el('current-size').textContent = sizeNames[data.settings.size];
+  el('current-speed').textContent = data.settings.speed + ' 檔';
+  el('stage').className = data.settings.theme + (controlsVisible ? '' : ' controls-hidden');
+  if (voiceMode) { renderSpeech(); updateVoiceControls(); return; }
+  if (display.mode === 'marquee') {
+    text.textContent = display.message.text.replace(/[\r\n]+/g, ' ');
+    text.style.transform = 'translateX(' + offset + 'px)';
+  } else {
+    text.style.transform = '';
+    text.textContent = data.settings.vertical ? display.parts[display.index] :
+      balancedLines(display.parts[display.index] ?? '', display.metrics.perLine).join('\n');
   }
 }
-el('microphone').onclick = () => {
-  if (speechActive) { stopSpeech(); return; }
-  if (!Recognition || display.mode !== 'marquee') return;
-  if (navigator.onLine === false) { speechNotice('語音辨識需要網路，請改用打字展示。'); return; }
-  if (!confirm('語音辨識需要網路，聲音會傳送至 Google 進行辨識。確定開啟？')) return;
-  speechActive = true; stream.reset(display.metrics.areaWidth, speechMeasure(display.metrics.font));
-  el('speech-line').style.transform = 'translateX(' + stream.offset + 'px)';
-  renderSpeech(); lastTime = 0; display.paused = false;
-  el('speech-view').hidden = false; el('viewport').hidden = true;
-  updateSpeechButton(); speech.start();
+function animate(time) {
+  if (!display.message || display.mode !== 'marquee') return;
+  if (voiceMode) {
+    if (voiceListening && lastTime) {
+      stream.tick(Math.max(0, time - lastTime) / 1000, display.metrics.font, data.settings.speed);
+      positionSpeech();
+    }
+  } else if (lastTime) {
+    const text = el('display-text');
+    const next = advanceMarquee({ offset, remaining }, Math.max(0, time - lastTime),
+      display.metrics.areaWidth, text.scrollWidth, display.metrics.font, data.settings.speed);
+    offset = next.offset; remaining = next.remaining;
+    text.style.transform = 'translateX(' + offset + 'px)';
+  }
+  lastTime = time; frame = requestAnimationFrame(animate);
+}
+function start(text, source) {
+  const message = source === 'voice' ? { text: '', source } : createMessage(text, source);
+  const size = landscapeSize(innerWidth, innerHeight);
+  const settings = source === 'voice' ? { ...data.settings, mode: 'marquee' } : data.settings;
+  const next = openDisplay(display, message, settings, size.width, size.height);
+  if (next === display) return;
+  voiceMode = source === 'voice'; display = next; applyVertical();
+  offset = display.metrics.areaWidth; lastTime = 0; remaining = 0;
+  el('home').hidden = true; el('display').hidden = false;
+  el('display').classList.toggle('landscape-fallback', size.rotated);
+  if (globalThis.history && !history.state?.display) history.pushState({ display: true }, '');
+  showControls(); renderDisplay(); acquireWakeLock(); resetIdle();
+  if (voiceMode) beginVoice();
+  if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
+  requestFullscreen();
+}
+el('start-voice').onclick = () => {
+  if (!Recognition) { notice('此環境不支援語音辨識，請使用打字展示。'); return; }
+  if (navigator.onLine === false) { notice('語音辨識需要網路。'); return; }
+  if (!confirm('語音辨識需要網路，聲音可能由瀏覽器供應商的服務處理。確定開啟？')) return;
+  start('', 'voice');
 };
-window.addEventListener('offline', () => {
-  if (speechActive) { stopSpeech(); speechNotice('語音辨識需要網路，請改用打字展示。'); }
-});
-function exitDisplay() {
+function step(delta) {
+  display = goToSegment(display, delta); renderDisplay();
+}
+function reconfigure(rotation = display.rotation) {
   if (!display.message) return;
-  if (speechActive) stopSpeech();
+  const old = display.metrics;
+  const travelled = (old.areaWidth - offset) / old.font;
+  const size = landscapeSize(innerWidth, innerHeight);
+  el('display').classList.toggle('landscape-fallback', size.rotated);
+  const settings = voiceMode ? { ...data.settings, mode: 'marquee' } : data.settings;
+  display = reflowDisplay(display, settings, size.width, size.height, rotation);
+  applyVertical();
+  offset = display.metrics.areaWidth - travelled * display.metrics.font;
+  if (voiceMode) stream.resize(display.metrics.areaWidth, speechMeasure(display.metrics.font), display.metrics.font / old.font);
+  lastTime = 0; renderDisplay();
+}
+el('rotate').onclick = () => reconfigure((display.rotation + 90) % 360);
+el('display-vertical').onclick = () => {
+  data.settings.vertical = !data.settings.vertical; persist(); renderSettings(); reconfigure(); showControls();
+};
+function closeAdjust() { el('adjust-panel').hidden = true; showControls(); }
+function openAdjust(kind) {
+  const panel = el('adjust-content'); panel.replaceChildren();
+  el('adjust-title').textContent = kind === 'size' ? '字體大小' : kind === 'speed' ? '跑馬燈速度' : '配色';
+  el('adjust-panel').hidden = false; clearTimeout(controlTimer);
+  if (kind === 'theme') {
+    for (const [value, label] of [['light', '暖白底深字'], ['dark', '炭灰底淺字'], ['yellow', '炭灰底黃字']]) {
+      panel.append(button(label, () => { data.settings.theme = value; persist(); renderSettings(); renderDisplay(); }));
+    }
+    return;
+  }
+  const levels = kind === 'size' ? [...FONT_LEVELS].reverse() : SPEED_LEVELS;
+  function refresh() {
+    panel.replaceChildren();
+    const index = levels.indexOf(data.settings[kind]);
+    function change(i) {
+      data.settings[kind] = levels[Math.max(0, Math.min(levels.length - 1, i))];
+      persist(); renderSettings(); reconfigure(); refresh();
+    }
+    const row = document.createElement('div'); row.className = 'adjust-row';
+    row.append(button('−', () => change(index - 1), index <= 0));
+    const dots = document.createElement('span'); dots.textContent = levels.map((_, i) => i === index ? '●' : '○').join(' ');
+    row.append(dots, button('＋', () => change(index + 1), index >= levels.length - 1)); panel.append(row);
+  }
+  refresh();
+}
+el('display-size').onclick = () => openAdjust('size');
+el('display-speed').onclick = () => openAdjust('speed');
+el('display-theme').onclick = () => openAdjust('theme');
+el('close-adjust').onclick = closeAdjust;
+function closePhrasePanel() { el('phrase-overlay').hidden = true; showControls(); }
+function openPhrasePanel() {
+  const list = el('display-phrases'); list.replaceChildren();
+  data.phrases.forEach(text => list.append(button(text, () => { switchPhrase(text); closePhrasePanel(); })));
+  if (!data.phrases.length) list.textContent = '尚無常用句。';
+  el('phrase-overlay').hidden = false; clearTimeout(controlTimer);
+}
+el('open-phrases').onclick = openPhrasePanel;
+el('close-phrases').onclick = closePhrasePanel;
+function switchPhrase(text) {
+  const message = createMessage(text, 'phrase');
+  if (!message || !display.message) return;
+  speech.stop(); voiceMode = false; voiceListening = false;
+  el('voice-controls').hidden = true; el('listening-indicator').hidden = true;
+  cancelAnimationFrame(frame);
+  const size = landscapeSize(innerWidth, innerHeight), rotation = display.rotation;
+  display = openDisplay(createDisplayState(), message, data.settings, size.width, size.height, rotation);
+  applyVertical(); offset = display.metrics.areaWidth; remaining = 0; lastTime = 0;
+  renderDisplay(); resetIdle();
+  if (display.mode === 'marquee') frame = requestAnimationFrame(animate);
+}
+// 長按切換控制，暫停後才允許水平滑動回看。
+let pressTimer = 0, press = null, suppressClick = false;
+function cancelPress() { clearTimeout(pressTimer); press = null; }
+function point(event) {
+  return stagePoint(event, el('stage').getBoundingClientRect(), landscapeSize(innerWidth, innerHeight).rotated);
+}
+el('stage').addEventListener('pointerdown', event => {
+  if (!display.message || (event.button !== undefined && event.button !== 0)) return;
+  cancelPress(); suppressClick = false;
+  press = { point: point(event), last: point(event), id: event.pointerId };
+  pressTimer = setTimeout(() => {
+    suppressClick = true; controlsVisible ? hideControls() : showControls();
+  }, 500);
+});
+el('stage').addEventListener('pointermove', event => {
+  if (!press || press.id !== event.pointerId) return;
+  const p = point(event);
+  if (isDrag(press.point, p)) {
+    clearTimeout(pressTimer); suppressClick = true;
+    if (voiceMode && !voiceListening) {
+      stream.pan(p.x - press.last.x); positionSpeech();
+      el('stage').setPointerCapture?.(event.pointerId);
+    }
+    press.last = p;
+  }
+});
+for (const name of ['pointerup', 'pointercancel', 'pointerleave']) el('stage').addEventListener(name, cancelPress);
+el('stage').addEventListener('contextmenu', event => event.preventDefault());
+el('stage').addEventListener('click', event => {
+  if (!display.message) return;
+  if (suppressClick) { suppressClick = false; return; }
+  if (display.mode === 'marquee') return;
+  const action = screenTapAction(display.mode, point(event).x, display.metrics.areaWidth);
+  if (display.mode === 'segments') step(action === 'previous' ? -1 : 1);
+});
+for (const id of ['controls', 'voice-controls', 'phrase-overlay', 'adjust-panel']) {
+  el(id).addEventListener('pointerdown', event => event.stopPropagation());
+  el(id).addEventListener('click', event => { event.stopPropagation(); if (id === 'controls') showControls(); });
+}
+function exitDisplay(fromHistory = false) {
+  if (!display.message) return;
+  speech.stop(); voiceMode = false; voiceListening = false;
   display = createDisplayState(); cancelAnimationFrame(frame); clearTimeout(controlTimer); cancelPress();
   clearTimeout(idleTimer); idleLevel = 'bright'; el('idle-shade').hidden = true;
-  el('display-hint').hidden = true; el('speech-notice').hidden = true; clearTimeout(speechNoticeTimer); closePhrasePanel();
-  releaseOrientation();
-  el('display').hidden = true; el('home').hidden = false;
-  releaseWakeLock();
+  el('speech-notice').hidden = true; el('listening-indicator').hidden = true;
+  el('voice-controls').hidden = true; el('phrase-overlay').hidden = true; el('adjust-panel').hidden = true;
+  releaseOrientation(); el('display').hidden = true; el('home').hidden = false; releaseWakeLock();
+  if (!fromHistory && globalThis.history?.state?.display) history.back();
   if (document.fullscreenElement && document.exitFullscreen) {
     try { Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch {}
   }
 }
-el('exit').onclick = exitDisplay;
+el('exit').onclick = () => exitDisplay();
+window.addEventListener('popstate', () => {
+  if (!display.message) return;
+  if (!el('adjust-panel').hidden || !el('phrase-overlay').hidden) {
+    el('adjust-panel').hidden = true; el('phrase-overlay').hidden = true;
+    history.pushState({ display: true }, ''); showControls(); return;
+  }
+  exitDisplay(true);
+});
 document.addEventListener('keydown', event => {
   if (!display.message) return;
   resetIdle();
-  if (event.key === 'Escape') exitDisplay();
-  if (event.key === 'ArrowLeft') step(-1);
-  if (event.key === 'ArrowRight') step(1);
+  if (event.key === 'Escape') {
+    if (!el('adjust-panel').hidden) closeAdjust();
+    else if (!el('phrase-overlay').hidden) closePhrasePanel();
+    else exitDisplay();
+  }
+  if (display.mode === 'segments' && event.key === 'ArrowLeft') step(-1);
+  if (display.mode === 'segments' && event.key === 'ArrowRight') step(1);
 });
 window.addEventListener('resize', () => reconfigure());
 el('app-version').textContent = '版本 ' + globalThis.APP_VERSION;

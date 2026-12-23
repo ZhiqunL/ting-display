@@ -3,90 +3,80 @@ import assert from 'node:assert/strict';
 import '../display-tools.js';
 import '../speech.js';
 import '../core.js';
-const { idleStage, bubblePosition, stagePoint, isDrag } = globalThis.DisplayTools;
+const { idleStage, stagePoint, isDrag } = globalThis.DisplayTools;
 const { SpeechStream, createSpeechController } = globalThis.SpeechTools;
 const { loadData, saveData, STORAGE_KEY } = globalThis.DisplayCore;
 
-test('閒置降亮與釋放依模式、開關及時間判定', () => {
-  assert.equal(idleStage(179999, 'large', true), 'bright');
-  assert.equal(idleStage(180000, 'large', true), 'dim');
-  assert.equal(idleStage(300000, 'large', true), 'release');
-  assert.equal(idleStage(900000, 'marquee', true), 'dim');
-  assert.equal(idleStage(900000, 'large', false), 'bright');
+test('閒置依設定分鐘降亮並釋放大字亮屏鎖', () => {
+  for (const minutes of [1, 3, 5]) {
+    assert.equal(idleStage(minutes * 60000 - 1, 'large', minutes), 'bright');
+    assert.equal(idleStage(minutes * 60000, 'large', minutes), 'dim');
+    assert.equal(idleStage(minutes * 60000 + 120000, 'large', minutes), 'release');
+    assert.equal(idleStage(900000, 'marquee', minutes), 'dim');
+  }
+  assert.equal(idleStage(900000, 'large', 0), 'bright');
 });
-test('氣泡吸附邊緣並避開導航，旋轉座標與拖曳門檻正確', () => {
-  const p = bubblePosition(800, 400, 'right', .95, 304);
-  assert.equal(p.x, 764); assert.equal(p.y, 268);
+test('旋轉座標與拖曳門檻', () => {
   assert.deepEqual(stagePoint({ clientX: 100, clientY: 250 }, { right: 400, top: 0 }, true), { x: 250, y: 300 });
   assert.equal(isDrag({ x: 0, y: 0 }, { x: 7, y: 0 }), false);
   assert.equal(isDrag({ x: 0, y: 0 }, { x: 8, y: 0 }), true);
 });
-test('搬移舊設定保留選項並補上新預設，後續設定可保存', () => {
+test('舊設定遷移並保存降亮與直排選項', () => {
   const values = new Map([[STORAGE_KEY, JSON.stringify({ version: 3, settingsRevision: 1,
-    phrases: ['保留'], settings: { mode: 'large', size: 4, speed: 3, theme: 'light' } })]]);
+    phrases: ['保留'], settings: { mode: 'large', size: 4, speed: 3.5, theme: 'light', idleDim: false } })]]);
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   const data = loadData(storage);
-  assert.equal(data.settings.mode, 'large'); assert.equal(data.settings.size, 4);
-  assert.equal(data.settings.speed, 3); assert.equal(data.settings.theme, 'light');
-  assert.equal(data.settings.idleDim, true); assert.equal(data.settings.speechMin, 1.5);
-  data.settings.idleDim = false; data.settings.speechMax = 6; saveData(storage, data);
+  assert.deepEqual(data.settings, { mode: 'large', size: 4, speed: 4, theme: 'light', idleMinutes: 0, vertical: false });
+  data.settings.idleMinutes = 5; data.settings.vertical = true; saveData(storage, data);
   assert.deepEqual(loadData(storage), data);
 });
-test('語音暫定立即捲動，確定轉白維持文字與位置，句間保留間隔', () => {
-  const stream = new SpeechStream();
-  stream.reset(800, () => 20);
+test('語音使用固定速度，確定文字維持位置且間隔從右側進場', () => {
+  const stream = new SpeechStream(); stream.reset(800, () => 20);
   stream.update([], '第一句');
   assert.equal(stream.offset, 1600);
-  stream.tick(.1, 20, 1.5, 4); assert.ok(stream.offset < 1600 && stream.offset > 800);
-  const offset = stream.offset, visible = stream.text;
-  stream.update(['第一句'], '');
-  assert.equal(stream.text, visible); assert.equal(stream.offset, offset);
-  stream.update([], '第二句'); assert.equal(stream.text, '第一句\u3000第二句');
-  stream.update(['第二句'], ''); assert.equal(stream.text, '第一句\u3000第二句');
+  stream.tick(.1, 20, 2); assert.equal(stream.offset, 1596);
+  stream.update(['第一句'], ''); assert.equal(stream.confirmed, '第一句');
+  stream.update([], '第二句');
+  assert.equal(stream.text, '第一句\u3000第二句');
+  assert.ok(stream.offset + stream.widths[4] >= 1600);
+  stream.update(['第二句'], ''); assert.equal(stream.confirmed, '第一句\u3000第二句');
 });
-test('已進場文字鎖定，僅畫面外暫定尾端可修正', () => {
+test('已進場文字鎖定，僅修正畫面外尾端', () => {
   const stream = new SpeechStream(); stream.reset(100, () => 10);
   stream.update([], '甲乙丙丁'); stream.offset = 75; stream.lockEntered();
   assert.equal(stream.locked, 3);
   stream.update([], '甲改丙辛'); assert.equal(stream.text, '甲乙丙辛');
-  stream.update(['戊己庚壬'], '');
-  assert.equal(stream.confirmed, '甲乙丙壬'); assert.equal(stream.offset, 75);
+  stream.update(['戊己庚壬'], ''); assert.equal(stream.confirmed, '甲乙丙壬');
   stream.resize(200, () => 20, 2); assert.equal(stream.offset, 150);
 });
-test('整條語音文字流依積壓平滑加速並停在尾端', () => {
-  const stream = new SpeechStream();
-  stream.reset(800, () => 20);
-  stream.update([], '很長的積壓內容'.repeat(5));
-  for (let i = 0; i < 5; i++) stream.tick(.1, 20, 1.5, 4);
-  assert.ok(stream.speed > 1.5 && stream.speed < 4);
-  assert.ok(stream.offset < 1600);
+test('暫停對齊尾端，僅暫停時可回看並返回最新', () => {
+  const stream = new SpeechStream(); stream.reset(100, () => 10);
+  stream.update([], '甲乙丙丁戊己庚辛壬癸子丑');
+  stream.pan(40); assert.equal(stream.offset, 200);
+  stream.pause(); assert.equal(stream.offset, -20);
+  stream.tick(.1, 10, 5); assert.equal(stream.offset, -20);
+  stream.pan(50); assert.equal(stream.offset, 0); assert.equal(stream.atLatest, false);
+  stream.goLatest(); assert.equal(stream.atLatest, true);
+  stream.reset(100, () => 10); stream.update([], '短句'); stream.pause();
+  assert.equal(stream.offset, 40);
 });
-test('語音速度遵守獨立設定上下限', () => {
-  const stream = new SpeechStream(); stream.reset(800, () => 20);
-  stream.update([], '很長的文字流'.repeat(8));
-  for (let i = 0; i < 30; i++) stream.tick(.1, 20, 2, 3);
-  assert.ok(stream.speed >= 2 && stream.speed <= 3);
-  for (let i = 0; i < 30; i++) stream.tick(.1, 20, .5, 1);
-  assert.ok(stream.speed >= .5 && stream.speed <= 1);
-});
-test('三十秒連續語音模擬維持一個句子內的積壓', () => {
-  const stream = new SpeechStream(), source = '甲乙丙丁戊己'.repeat(15);
-  stream.reset(800, () => 20);
-  let completed = 0, supplied = 0, maxBacklog = 0;
-  for (let frame = 1; frame <= 300; frame++) {
-    const count = Math.floor(frame * .3);
-    if (count !== supplied) {
-      supplied = count;
-      while (supplied - completed >= 6) {
-        stream.update([source.slice(completed, completed + 6)], ''); completed += 6;
-      }
-      stream.update([], source.slice(completed, supplied));
-    }
-    const width = Array.from(stream.text).length * 20;
-    stream.tick(.1, 20, 1.5, 4);
-    maxBacklog = Math.max(maxBacklog, (width - Math.max(0, stream.origin * 2 - stream.offset)) / 20);
+test('中斷後新語句維持右側一屏進場距離', () => {
+  for (const seconds of [3, 10, 30]) {
+    const stream = new SpeechStream(); stream.reset(100, () => 10);
+    stream.update(['甲乙丙'], '');
+    for (let i = 0; i < seconds * 10; i++) stream.tick(.1, 10, 5);
+    stream.update([], '丁戊');
+    assert.ok(stream.offset + stream.widths[4] >= 200);
+    stream.pause(); assert.equal(stream.text, '甲乙丙\u3000丁戊');
+    assert.equal(stream.offset, (100 - 60) / 2);
+    stream.reset(100, () => 10); stream.update([], '甲乙丙');
+    for (let i = 0; i < seconds * 10; i++) stream.tick(.1, 10, 5);
+    stream.update([], '甲乙丙丁戊');
+    assert.ok(stream.offset + stream.widths[3] >= 200);
+    stream.update(['甲乙丙丁戊'], '');
+    assert.equal(stream.confirmed, '甲乙丙丁戊');
+    stream.pause(); assert.equal(stream.offset, 25);
   }
-  assert.ok(maxBacklog <= 6, `積壓 ${maxBacklog} 字`);
 });
 test('辨識連續重啟、避免重複確定結果，停止與錯誤取消重啟', () => {
   const instances = [], tasks = [], results = [], statuses = [], errors = [];

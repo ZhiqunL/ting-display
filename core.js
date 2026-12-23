@@ -16,8 +16,9 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  * 輸出：新的資料陣列或驗證錯誤。注意：操作不直接修改原陣列。
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'marquee', size: 6, speed: 2, theme: 'dark', idleDim: true, speechMin: 1.5, speechMax: 4 });
-const SETTINGS_REVISION = 1;
+const SPEED_LEVELS = Object.freeze([1, 2, 3, 4, 5]);
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'marquee', size: 6, speed: 2, theme: 'light', idleMinutes: 3, vertical: false });
+const SETTINGS_REVISION = 2;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
   return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
@@ -64,12 +65,10 @@ function validateData(data) {
     ? FONT_LEVELS.reduce((best, n) => Math.abs(n - 600 / s.size) < Math.abs(best - 600 / s.size) ? n : best)
     : s.size;
   const speed = data.version === 1 ? Math.max(1, Math.min(5, Math.round(s.speed / 62 * 2) / 2)) : s.speed;
-  const speechRate = (n, fallback) => Number.isFinite(n) && n >= .5 && n <= 10 && Number.isInteger(n * 2) ? n : fallback;
-  const speechMin = speechRate(s.speechMin, DEFAULT_SETTINGS.speechMin);
-  const speechMax = Math.max(speechMin, speechRate(s.speechMax, DEFAULT_SETTINGS.speechMax));
+  const idleMinutes = [0, 1, 3, 5].includes(s.idleMinutes) ? s.idleMinutes : s.idleDim === false ? 0 : 3;
   return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: [...data.phrases], settings: {
-    mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed, theme: s.theme,
-    idleDim: typeof s.idleDim === 'boolean' ? s.idleDim : true, speechMin, speechMax
+    mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed: Math.round(speed), theme: s.theme,
+    idleMinutes, vertical: s.vertical === true
   } };
 }
 function loadData(storage) {
@@ -95,7 +94,7 @@ function advanceMarquee(state, elapsed, areaWidth, textWidth, font, speed) {
   return offset <= -textWidth ? { offset: -textWidth, remaining: 2000 } : { offset, remaining: 0 };
 }
 function screenTapAction(mode, x, width) {
-  if (mode === 'marquee') return 'pause';
+  if (mode === 'marquee') return 'none';
   return x < width / 2 ? 'previous' : 'next';
 }
 // 直向裝置使用橫向邏輯尺寸，畫面呈現時再旋轉展示區。
@@ -256,7 +255,7 @@ const localTransport = Object.freeze({
   }
 });
 globalThis.DisplayCore = Object.freeze({
-  MAX_TEXT, FONT_LEVELS, DEFAULT_SETTINGS, STORAGE_KEY, createMessage, defaultData, validPhrase,
+  MAX_TEXT, FONT_LEVELS, SPEED_LEVELS, DEFAULT_SETTINGS, STORAGE_KEY, createMessage, defaultData, validPhrase,
   changePhrases, addUniquePhrase, validateData, loadData, saveData, advanceMarquee, screenTapAction, landscapeSize, layoutMetrics, lineCount, balancedLines, fitsText, splitText,
   resolveMode, stepIndex, createDisplayState, openDisplay, reflowDisplay, goToSegment, localTransport
 });
