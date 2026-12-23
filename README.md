@@ -1,6 +1,6 @@
 # 聽無來看覓
 
-面對面交談時，以語音、輸入文字或常用句進行大字展示。純靜態 PWA 版本 1.5.0。
+面對面交談時，以語音、輸入文字或常用句進行大字展示。純靜態 PWA 版本 1.5.2。
 
 ## 使用方式
 
@@ -28,6 +28,11 @@ python tools/serve.py --port 8000
 npm test
 python tools/package.py
 ~~~
+
+## 交付檢查
+
+- 版本號字串（`version.js`、`package.json`、`README.md`、`CHANGELOG.md`、`TEST-REPORT.md`）與 `git tag`（`vX.Y.Z`）必須一致。
+- 確認首頁頁尾、設定頁版本號與 Service Worker 快取名稱（使用 `APP_VERSION`）皆已同步。
 
 打包程式將完整原始檔案、測試與文件放入帶時間的 release ZIP。測試包含核心邏輯、簡化畫面事件、子路徑 HTTP 資源與服務工作者流程模擬。真機驗證結果見測試報告。
 

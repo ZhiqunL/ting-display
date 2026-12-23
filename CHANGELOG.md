@@ -1,5 +1,10 @@
 # 更新紀錄
 
+## 1.5.2　2026-12-23
+
+- 同步版本號字串至 `1.5.2`（`version.js`、`package.json`、`README.md`、`CHANGELOG.md`、`TEST-REPORT.md`），補齊 v1.5.1 首頁與常用句塊未同步之版本顯示與 Service Worker 快取版本。
+- `README.md` 新增交付檢查，要求版本號字串與 git tag 一致。
+
 ## 1.5.0　2026-12-23
 
 - 語音展示新增停止、清除重講、滑動回看與回到最新，停止後忽略延遲辨識結果。
