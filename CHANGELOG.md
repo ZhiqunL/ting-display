@@ -1,5 +1,12 @@
 # 更新紀錄
 
+## 1.5.4　2026-12-24
+
+- 移除已刪除元素的參照，避免首頁載入中斷及 Service Worker 未註冊。
+- 新增應用程式固定 ID 與 HTML 元素的對照測試。
+- 設定頁「檢查更新」實際呼叫 Service Worker 並回報結果。
+- 同步版本資訊至 1.5.4。
+
 ## 1.5.2　2026-12-23
 
 - 同步版本號字串至 `1.5.2`（`version.js`、`package.json`、`README.md`、`CHANGELOG.md`、`TEST-REPORT.md`），補齊 v1.5.1 首頁與常用句塊未同步之版本顯示與 Service Worker 快取版本。

@@ -26,6 +26,7 @@ let display = createDisplayState();
 let editing = -1;
 let frame = 0, lastTime = 0, offset = 0, remaining = 0, wakeLock = null, controlTimer = 0;
 let wakeRequest = 0, orientationRequest = 0, orientationLocked = false;
+let activeRegistration = null, updateCheckPending = false;
 let quickNoticeTimer = 0;
 let controlsVisible = true;
 const sizeNames = { 4: '特大', 5: '大', 6: '中', 8: '小', 10: '特小' };
@@ -442,7 +443,6 @@ function updateOnlineState() {
   el('start-voice').classList.toggle('is-offline', offline);
   el('secondary-actions').classList.toggle('is-offline', offline);
   el('start-voice-label').textContent = offline ? '目前離線，改用打字' : '開始講話';
-  el('start-voice-sub').textContent = offline ? '點此打開打字展示' : '直接進入跑馬燈聆聽';
 }
 window.addEventListener('online', updateOnlineState);
 window.addEventListener('offline', updateOnlineState);
@@ -598,7 +598,27 @@ window.addEventListener('resize', () => reconfigure());
 el('app-version').textContent = '版本 ' + globalThis.APP_VERSION;
 el('message').value = readLocal(DRAFT_KEY, '');
 renderPhrases(); renderSettings(); updateInput(); updateOnlineState();
-el('check-update').onclick = () => { notice('目前已嘗試檢查更新。若無反應代表目前為最新版本或無網路。'); };
+el('check-update').onclick = async () => {
+  if (!activeRegistration) {
+    notice('離線更新目前無法使用，請以 HTTPS 或 localhost 開啟。');
+    return;
+  }
+  if (updateCheckPending) return;
+  updateCheckPending = true;
+  el('check-update').disabled = true;
+  notice('正在檢查更新…');
+  try {
+    await activeRegistration.update();
+    notice(activeRegistration.waiting || activeRegistration.installing
+      ? '已找到新版，下載完成後可從首頁更新。'
+      : '檢查完成，目前已是最新版本。');
+  } catch {
+    notice('檢查更新失敗，請確認網路連線後重試。');
+  } finally {
+    updateCheckPending = false;
+    el('check-update').disabled = false;
+  }
+};
 
 // 更新模塊。新版完成安裝後由使用者確認啟用，展示期間保留目前畫面。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
@@ -624,6 +644,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     if (wasControlled) { activatedElsewhere = true; el('update-app').hidden = false; }
   });
   worker.register('./sw.js').then(registration => {
+    activeRegistration = registration;
     offer(registration);
     const checkUpdate = () => {
       try { Promise.resolve(registration.update?.()).catch(() => {}); } catch {}

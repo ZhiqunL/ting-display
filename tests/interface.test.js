@@ -33,8 +33,19 @@ test('展示控制、語音停止回看、返回及常用句操作', async () =>
   globalThis.window = { addEventListener(name, fn) { events[name] = fn; } };
   globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   globalThis.innerWidth = 800; globalThis.innerHeight = 400;
-  Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
-  globalThis.location = { protocol: 'file:', hostname: '' };
+  let updateCalls = 0, registrationCalls = 0;
+  const registration = {
+    waiting: null, installing: null, active: {},
+    async update() { updateCalls++; },
+    addEventListener() {}
+  };
+  const worker = {
+    controller: null,
+    register() { registrationCalls++; return Promise.resolve(registration); },
+    addEventListener() {}
+  };
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: true, serviceWorker: worker }, configurable: true });
+  globalThis.location = { protocol: 'https:', hostname: '' };
   globalThis.confirm = () => true; globalThis.alert = () => {};
   let recognition, tick, backs = 0;
   globalThis.SpeechRecognition = class {
@@ -55,6 +66,12 @@ test('展示控制、語音停止回看、返回及常用句操作', async () =>
   try {
     await import('../core.js'); await import('../display-tools.js'); await import('../speech.js');
     await import('../version.js'); await import('../app.js');
+    await Promise.resolve(); await Promise.resolve();
+    assert.equal(registrationCalls, 1);
+    const initialChecks = updateCalls;
+    await get('check-update').onclick();
+    assert.equal(updateCalls, initialChecks + 1);
+    assert.equal(get('notice').textContent, '檢查完成，目前已是最新版本。');
     assert.equal(get('show').disabled, true);
     get('message').value = '甲乙丙丁戊己庚辛壬癸'.repeat(8); get('message').oninput();
     get('quick-add').click();
