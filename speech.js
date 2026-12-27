@@ -65,6 +65,10 @@
     lockEntered() {
       while (this.locked < this.chars.length && this.widths[this.locked] + this.offset < this.origin) this.locked++;
     }
+    freezeInterim() {
+      this.finalCount = this.chars.length;
+      this.locked = this.chars.length;
+    }
     tick(seconds, font, speed) {
       if (this.paused) return;
       const dt = Math.max(0, Math.min(.1, seconds));
@@ -95,7 +99,7 @@
   }
 
   // 連續辨識結束時依使用者意圖重啟，錯誤與停止會取消重啟。
-  function createSpeechController({ Recognition, onResult, onStatus, onError, schedule = setTimeout, cancel = clearTimeout }) {
+  function createSpeechController({ Recognition, onResult, onStatus, onError, onSessionEnd = () => {}, schedule = setTimeout, cancel = clearTimeout }) {
     let recognizer = null, wanted = false, restart = 0, generation = 0;
     function stop() {
       wanted = false; ++generation; cancel(restart);
@@ -129,8 +133,10 @@
         };
         r.onend = () => {
           if (id !== generation) return;
-          recognizer = null; onStatus(false);
-          if (wanted) restart = schedule(() => { if (wanted && id === generation) begin(); }, 250);
+          recognizer = null; ++generation;
+          const endedGeneration = generation;
+          onSessionEnd(); onStatus(false);
+          if (wanted) restart = schedule(() => { if (wanted && endedGeneration === generation) begin(); }, 250);
         };
         r.start();
       } catch {

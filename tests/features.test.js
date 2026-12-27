@@ -98,3 +98,43 @@ test('辨識連續重啟、避免重複確定結果，停止與錯誤取消重�
   speech.start(); instances[2].onend(); speech.stop(); tasks.shift()();
   assert.equal(instances.length, 3); assert.equal(statuses.at(-1), false);
 });
+test('場次重啟凍結舊暫定字並完整保留新句與丟棄舊場次遲到結果', () => {
+  for (const next of [
+    { text: '新句', final: true },
+    { text: '新場次比舊暫定字更長', final: true },
+    { text: '只有新場次暫定字', final: false }
+  ]) {
+    const instances = [], tasks = [], stream = new SpeechStream();
+    stream.reset(100, () => 10);
+    class Recognition {
+      constructor() { instances.push(this); }
+      start() {}
+      abort() {}
+    }
+    const speech = createSpeechController({
+      Recognition,
+      onResult: (finals, interim) => stream.update(finals, interim),
+      onStatus() {},
+      onError() {},
+      onSessionEnd: () => stream.freezeInterim(),
+      schedule: fn => { tasks.push(fn); return tasks.length; },
+      cancel() {}
+    });
+    speech.start();
+    const old = instances[0], oldText = '舊暫定文字';
+    const firstResult = { 0: { transcript: oldText }, isFinal: false };
+    old.onresult({ results: [firstResult] });
+    stream.offset = 75; stream.lockEntered();
+    old.onend();
+    assert.equal(stream.confirmed, oldText);
+    const frozen = stream.text;
+    old.onresult({ results: [{ 0: { transcript: '舊場次遲到結果' }, isFinal: true }] });
+    assert.equal(stream.text, frozen);
+    tasks.shift()();
+    const result = { 0: { transcript: next.text }, isFinal: next.final };
+    instances[1].onresult({ results: [result] });
+    assert.ok(stream.text.startsWith(oldText + '\u3000'));
+    assert.ok(stream.text.endsWith(next.text));
+    assert.equal(stream.confirmed, next.final ? oldText + '\u3000' + next.text : oldText);
+  }
+});

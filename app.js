@@ -354,6 +354,11 @@ const speech = createSpeechController({ Recognition,
     stream.update(finals, interim); renderSpeech();
   },
   onStatus() {},
+  onSessionEnd() {
+    if (!voiceListening) return;
+    stream.freezeInterim();
+    renderSpeech();
+  },
   onError(message) {
     pauseVoice();
     el('speech-notice').textContent = message; el('speech-notice').hidden = false;
