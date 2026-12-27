@@ -16,7 +16,7 @@ test('roll-up 與跑馬燈投影共享句段 ID 與最新段標記', () => {
   }
 });
 
-test('pop-on 依句界分頁，長句後備切分且所有字元只投影一次', () => {
+test('pop-on 每句一頁、過長句才拆頁，標記各占一頁且所有字元只投影一次', () => {
   const segments = [
     { id: 8, type: 'segment', source: 'speech', status: 'final', text: '甲乙丙，丁戊己庚辛壬。' },
     { id: 9, type: 'marker', source: 'interruption', status: 'final', text: '這裡有一段沒聽到' },
@@ -26,8 +26,9 @@ test('pop-on 依句界分頁，長句後備切分且所有字元只投影一次'
   assert.ok(layout.pages.length >= 2);
   const text = layout.pages.flatMap(page => page.lines).map(line => line.text).join('');
   assert.equal(text, segments.map(item => item.text).join(''));
-  assert.ok(layout.pages.every(page => page.lines.length <= layout.capacity));
-  assert.ok(layout.pages[1].context);
+  assert.ok(layout.pages.every(page => page.lines.length <= layout.rows));
+  assert.equal(layout.pages.filter(page => page.segmentId === 9).length, 1);
+  assert.ok(layout.pages.every(page => !Object.hasOwn(page, 'context')));
 });
 
 test('pop-on interim 更新後句段字位錨點落在相鄰頁，回看不強制回最新', () => {
@@ -43,4 +44,18 @@ test('pop-on interim 更新後句段字位錨點落在相鄰頁，回看不強�
   ], { width: 60, height: 40, font: 20, lineHeight: 1, padding: 0 });
   assert.ok(pageAtAnchor(updated.pages, anchor) >= 0);
   assert.notEqual(pageAtAnchor(updated.pages, anchor), updated.pages.length - 1);
+});
+
+test('pop-on 可見行數限制為設定值，短句固定一頁', () => {
+  const segments = [
+    { id: 1, type: 'segment', source: 'speech', status: 'final', text: '好。' },
+    { id: 2, type: 'segment', source: 'speech', status: 'final', text: '長句'.repeat(40) }
+  ];
+  for (const rows of [2, 3, 4]) {
+    const layout = layoutPopOn(segments, { width: 500, height: 900, font: 20, rows, padding: 0 });
+    assert.equal(layout.rows, rows);
+    assert.equal(layout.pages[0].segmentId, 1);
+    assert.equal(layout.pages[0].lines.length, 1);
+    assert.ok(layout.pages.every(page => page.lines.length <= rows));
+  }
 });

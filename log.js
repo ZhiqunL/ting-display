@@ -8,13 +8,13 @@
   const MAX_LOGS = 2000;
   const ALLOWED_EVENTS = new Set([
     'conversation-start', 'conversation-end', 'mic-on', 'mic-off', 'speech-start',
-    'speech-end', 'speech-error', 'interruption-marker', 'insert-phrase', 'insert-typed',
-    'mode-change', 'review-enter', 'review-latest', 'pop-page', 'rotate', 'theme-change',
+    'speech-end', 'speech-error', 'speech-final', 'watchdog-restart', 'interruption-marker', 'insert-phrase', 'insert-typed',
+    'mode-change', 'review-enter', 'review-latest', 'pop-page', 'phrase-save', 'rotate', 'theme-change',
     'rail-change', 'font-change', 'speed-change', 'idle-cover', 'idle-resume', 'app-update-blocked'
   ]);
   const ALLOWED_FIELDS = new Set([
     'sessionId', 'segmentId', 'length', 'mode', 'size', 'speed', 'theme',
-    'railSide', 'errorCode', 'elapsedMs', 'source', 'pageIndex'
+    'railSide', 'errorCode', 'elapsedMs', 'source', 'pageIndex', 'reason'
   ]);
 
   function createActivityLog({ storage = null, clock = () => Date.now(), limit = MAX_LOGS } = {}) {

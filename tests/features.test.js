@@ -26,7 +26,7 @@ test('舊設定遷移並保存降亮與直排選項', () => {
     phrases: ['保留'], settings: { mode: 'large', size: 4, speed: 3.5, theme: 'light', idleDim: false } })]]);
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   const data = loadData(storage);
-  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 0, railSide: 'right' });
+  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 0, railSide: 'right', visibleLines: 3 });
   data.settings.idleMinutes = 5; data.settings.railSide = 'left'; saveData(storage, data);
   assert.deepEqual(loadData(storage), data);
 });
@@ -78,25 +78,48 @@ test('中斷後新語句維持右側一屏進場距離', () => {
     stream.pause(); assert.equal(stream.offset, 25);
   }
 });
-test('辨識連續重啟、避免重複確定結果，停止與錯誤取消重啟', () => {
-  const instances = [], tasks = [], results = [], statuses = [], errors = [];
+test('辨識連續重啟、錯誤退避、權限錯誤停止及手動停止', () => {
+  const instances = [], tasks = [], delays = [], results = [], statuses = [], errors = [];
   class Recognition {
     constructor() { instances.push(this); }
     start() { this.onstart(); }
     abort() { this.aborted = true; }
   }
   const speech = createSpeechController({ Recognition, onResult: (...r) => results.push(r),
-    onStatus: s => statuses.push(s), onError: e => errors.push(e),
-    schedule: fn => { tasks.push(fn); return tasks.length; }, cancel() {} });
+    onStatus: s => statuses.push(s), onError: (...e) => errors.push(e),
+    schedule: (fn, delay) => { tasks.push(fn); delays.push(delay); return tasks.length; }, cancel() {} });
   speech.start(); const first = instances[0];
   const final = [{ transcript: '你好' }]; final.isFinal = true;
   first.onresult({ results: [final] }); first.onresult({ results: [final] });
   assert.deepEqual(results.map(r => r[0]), [['你好'], []]);
   first.onend(); tasks.shift()(); assert.equal(instances.length, 2);
   instances[1].onerror({ error: 'network' });
-  assert.equal(speech.wanted, false); assert.equal(errors.length, 1); assert.equal(instances[1].aborted, true);
-  speech.start(); instances[2].onend(); speech.stop(); tasks.shift()();
-  assert.equal(instances.length, 3); assert.equal(statuses.at(-1), false);
+  assert.equal(speech.wanted, true); assert.equal(errors[0][1], 'network'); assert.equal(instances[1].aborted, true);
+  assert.equal(delays.at(-1), 1000); tasks.shift()(); assert.equal(instances.length, 3);
+  instances[2].onerror({ error: 'network' }); assert.equal(delays.at(-1), 2000);
+  tasks.shift()(); assert.equal(instances.length, 4);
+  instances[3].onerror({ error: 'not-allowed' });
+  assert.equal(speech.wanted, false); assert.equal(errors.at(-1)[1], 'not-allowed');
+  speech.start(); instances[4].onend(); speech.stop(); tasks.shift()();
+  assert.equal(instances.length, 5); assert.equal(statuses.at(-1), false);
+});
+test('看門狗重啟凍結當前場次並丟棄舊辨識器遲到結果', () => {
+  const instances = [], tasks = [], ends = [], starts = [], results = [];
+  class Recognition { constructor() { instances.push(this); } start() { this.onstart?.(); } abort() {} }
+  const speech = createSpeechController({ Recognition,
+    schedule: (fn, delay) => { tasks.push(fn); return tasks.length; }, cancel() {},
+    onSessionStart: (id, info) => starts.push({ id, info }),
+    onSessionEnd: event => ends.push(event),
+    onResult: (...args) => results.push(args), onStatus() {}, onError() {}
+  });
+  speech.start(); const first = instances[0];
+  first.onresult({ results: [{ 0: { transcript: '尚未確認文字' }, isFinal: false }] });
+  speech.restart('watchdog'); assert.equal(ends[0].reason, 'watchdog');
+  first.onresult({ results: [{ 0: { transcript: '遲到覆寫' }, isFinal: true }] });
+  assert.equal(results.length, 1);
+  tasks.shift()(); assert.equal(instances.length, 2);
+  assert.equal(starts[1].info.previousEndReason, 'watchdog');
+  speech.stop('manual');
 });
 test('場次重啟凍結舊暫定字並完整保留新句與丟棄舊場次遲到結果', () => {
   for (const next of [

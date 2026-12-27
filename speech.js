@@ -101,10 +101,10 @@
   // 連續辨識結束時依使用者意圖重啟，錯誤與停止會取消重啟。
   function createSpeechController({ Recognition, onResult, onStatus, onError, onSessionStart = () => {}, onSessionEnd = () => {},
     schedule = setTimeout, cancel = clearTimeout, now = () => Date.now() }) {
-    let recognizer = null, wanted = false, restart = 0, generation = 0, lastEndAt = null, lastEndReason = null;
-    function stop(reason = 'manual') {
+    let recognizer = null, wanted = false, restart = 0, generation = 0, lastEndAt = null, lastEndReason = null, retryCount = 0;
+    function stop(reason = 'manual', keepWanted = false) {
       const oldId = generation, old = recognizer;
-      wanted = false; ++generation; cancel(restart);
+      wanted = keepWanted; ++generation; cancel(restart); restart = 0;
       recognizer = null;
       if (old) {
         lastEndAt = now(); lastEndReason = reason;
@@ -127,6 +127,7 @@
         };
         r.onresult = event => {
           if (id !== generation) return;
+          retryCount = 0;
           const confirmed = []; let interim = '';
           for (let i = 0; i < event.results.length; i++) {
             const result = event.results[i], text = result[0]?.transcript ?? '';
@@ -139,7 +140,14 @@
         r.onerror = event => {
           if (id !== generation) return;
           if (event.error === 'no-speech') return;
-          stop('error'); onError('語音辨識失敗，請改用打字展示。');
+          const code = event.error || 'unknown';
+          const fatal = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(code);
+          stop('error', !fatal); onError('語音辨識失敗，請改用打字展示。', code);
+          if (!fatal) {
+            retryCount++;
+            if (retryCount <= 3 && wanted) restart = schedule(() => { if (wanted) begin(); }, 1000 * (2 ** (retryCount - 1)));
+            else { wanted = false; onError('語音辨識重試失敗，請檢查收音權限或改用打字展示。', 'retry-exhausted'); }
+          }
         };
         r.onend = () => {
           if (id !== generation) return;
@@ -151,12 +159,25 @@
         };
         r.start();
       } catch {
-      stop('error'); onError('無法啟動語音辨識，請改用打字展示。');
+        stop('error', true); onError('無法啟動語音辨識，請改用打字展示。', 'start-failed');
+        retryCount++;
+        if (retryCount <= 3 && wanted) restart = schedule(() => { if (wanted) begin(); }, 1000 * (2 ** (retryCount - 1)));
+        else { wanted = false; onError('語音辨識重試失敗，請檢查收音權限或改用打字展示。', 'retry-exhausted'); }
       }
     }
     return {
-      start() { if (!Recognition || wanted) return; wanted = true; begin(); },
-      stop, get wanted() { return wanted; }, get supported() { return !!Recognition; }
+      start() { if (!Recognition || wanted) return; wanted = true; retryCount = 0; begin(); },
+      stop, get wanted() { return wanted; }, get supported() { return !!Recognition; },
+      restart(reason = 'watchdog') {
+        if (!wanted) return false;
+        const old = recognizer, oldId = generation;
+        ++generation; cancel(restart); restart = 0; recognizer = null;
+        lastEndAt = now(); lastEndReason = reason;
+        if (old) { onSessionEnd({ sessionId: oldId, reason }); try { old.abort(); } catch {} }
+        onStatus(false);
+        restart = schedule(() => { if (wanted) begin(); }, 0);
+        return true;
+      }
     };
   }
   globalThis.SpeechTools = Object.freeze({ SpeechStream, createSpeechController });

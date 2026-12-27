@@ -101,6 +101,7 @@ textarea { resize: vertical; }
 .pop-pagination span { min-width: 3em; text-align: center; color: var(--muted); font-weight: 700; }
 .pop-pagination button { min-width: 52px; min-height: 48px; font-size: 24px; }
 .marquee-view { display: flex; align-items: center; overflow: auto hidden; white-space: nowrap; overscroll-behavior: contain; touch-action: pan-x; }
+.marquee-view.marquee-listening { overflow-x: hidden; touch-action: none; }
 .marquee-track { display: inline-flex; align-items: center; gap: 2em; min-width: max-content; padding: 0 2em; }
 .marquee-item { font-size: var(--font-size); font-weight: 700; }
 .marquee-item.old { color: var(--muted); }
@@ -113,6 +114,8 @@ textarea { resize: vertical; }
 .paused-label { color: var(--danger); font-size: 16px; font-weight: 750; }
 .insert-text { max-width: 95%; text-align: center; overflow-wrap: anywhere; font-size: var(--font-size); line-height: 1.25; font-weight: 700; }
 .insert-cover button { min-width: 190px; min-height: 60px; font-size: 18px; }
+.insert-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.insert-actions #insert-add-phrase { min-width: 44px; min-height: 44px; font-size: 14px; }
 .idle-cover { text-align: center; }
 .idle-cover p { color: var(--muted); }
 .control-rail { grid-area: rail; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; padding: 3px; border: 1px solid var(--edge); border-radius: 14px; background: var(--rail); }

@@ -15,10 +15,11 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
     click() { this.onclick?.({}); this.listeners.click?.({}); }
   }
   const elements = new Map();
-  globalThis.document = { body: new Element(), documentElement: { style: { setProperty() {} } }, hidden: false,
+  globalThis.document = { body: new Element(), documentElement: { style: { setProperty() {}, requestFullscreen() { return Promise.resolve(); } } }, hidden: false,
     getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
     createElement() { return new Element(); }, addEventListener() {} };
   globalThis.window = { addEventListener() {} };
+  globalThis.SpeechRecognition = class { constructor() { globalThis.lastRecognition = this; } start() { this.onstart?.(); } abort() { this.aborted = true; } };
   globalThis.localStorage = { getItem() { return null; }, setItem() {} };
   Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
   globalThis.location = { protocol: 'file:', hostname: '' };
@@ -36,4 +37,12 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   get('mode-toggle').click(); assert.equal(get('mode-label').textContent, '整頁');
   get('mode-toggle').click(); assert.equal(get('mode-label').textContent, '跑馬');
   get('mode-toggle').click(); assert.equal(get('mode-label').textContent, '連續');
+  get('mic-toggle').click(); assert.equal(get('listening-label').textContent, '聆聽中');
+  get('open-typing').click(); get('message').value = '插播檢查'; get('show').click();
+  assert.equal(get('listening-label').textContent, '插播暫停');
+  get('mic-toggle').click(); assert.equal(get('listening-label').textContent, '關閉');
+  get('insert-return').click(); assert.equal(get('listening-label').textContent, '關閉');
+  get('open-typing').click(); get('message').value = '重新開始檢查'; get('show').click();
+  get('mic-toggle').click(); assert.equal(get('insert-cover').hidden, true);
+  assert.equal(get('listening-label').textContent, '聆聽中');
 });

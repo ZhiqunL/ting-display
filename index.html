@@ -48,6 +48,7 @@
     <div class="dialog-head"><button id="close-editor">← 返回</button><h2 id="editor-title">新增常用句</h2></div>
     <label for="phrase-input">句子內容</label>
     <textarea id="phrase-input" rows="3" maxlength="50000"></textarea>
+    <div class="dialog-actions"><button id="phrase-dictate">🎤 聽寫填入</button></div>
     <p id="phrase-error" class="notice" role="status"></p>
     <div class="dialog-actions"><button id="delete-phrase" class="danger" hidden>刪除此句</button><button id="save-phrase" class="primary">儲存</button></div>
   </dialog>
@@ -58,6 +59,9 @@
     <div class="settings-grid">
       <label>預設字級
         <select id="size"><option value="10">最小</option><option value="8">小</option><option value="6">中</option><option value="5">大</option><option value="4">最大</option></select>
+      </label>
+      <label>顯示行數
+        <select id="visible-lines"><option value="2">2 行</option><option value="3">3 行</option><option value="4">4 行</option></select>
       </label>
       <label>配色
         <select id="theme"><option value="light">米白底深字</option><option value="dark">深灰底柔白字</option></select>
@@ -91,7 +95,7 @@
         <section id="insert-cover" class="insert-cover" hidden aria-label="插播內容">
           <span id="insert-paused" class="paused-label">已暫停聆聽</span>
           <div id="insert-text" class="insert-text"></div>
-          <button id="insert-return" class="primary">繼續聆聽</button>
+          <div class="insert-actions"><button id="insert-add-phrase">＋ 新增至常用句</button><button id="insert-return" class="primary">繼續聆聽</button></div>
         </section>
         <section id="idle-cover" class="idle-cover" hidden aria-label="閒置對話">
           <h2>這段對話已閒置一段時間</h2>

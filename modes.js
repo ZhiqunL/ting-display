@@ -43,33 +43,25 @@
     return lines;
   }
 
-  function layoutPopOn(segments, { width, height, font, lineHeight = 1.28, padding = 24 } = {}) {
+  function layoutPopOn(segments, { width, height, font, rows: rowLimit = null, lineHeight = 1.28, padding = 24 } = {}) {
     const columns = Math.max(1, Math.floor((width - padding * 2) / Math.max(1, font)));
-    const rows = Math.max(1, Math.floor((height - padding * 2) / (Math.max(1, font) * lineHeight)));
+    const measuredRows = Math.max(1, Math.floor((height - padding * 2) / (Math.max(1, font) * lineHeight)));
+    const rows = Math.max(1, Math.min(measuredRows, Number.isInteger(rowLimit) ? rowLimit : measuredRows));
     const capacity = columns * rows, pages = [];
-    let lines = [], used = 0;
-    const finish = () => {
-      if (!lines.length) return;
-      const previous = pages.at(-1);
-      pages.push({
-        index: pages.length,
-        lines,
-        context: previous?.lines.at(-1) ? { ...previous.lines.at(-1) } : null,
-        startAnchor: { segmentId: lines[0].id, offset: lines[0].offset },
-        endAnchor: { segmentId: lines.at(-1).id, offset: lines.at(-1).endOffset }
-      });
-      lines = []; used = 0;
-    };
     for (const segment of segments) {
       const wrapped = wrapSegment(segment, columns);
       if (!wrapped.length) continue;
-      if (wrapped.length <= rows && used && used + wrapped.length > capacity) finish();
-      for (const line of wrapped) {
-        if (used >= capacity) finish();
-        lines.push(line); used++;
+      for (let offset = 0; offset < wrapped.length; offset += rows) {
+        const lines = wrapped.slice(offset, offset + rows);
+        pages.push({
+          index: pages.length,
+          segmentId: segment.id,
+          lines,
+          startAnchor: { segmentId: lines[0].id, offset: lines[0].offset },
+          endAnchor: { segmentId: lines.at(-1).id, offset: lines.at(-1).endOffset }
+        });
       }
     }
-    finish();
     return { columns, rows, capacity, pages };
   }
 
