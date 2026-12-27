@@ -143,3 +143,39 @@ test('正式辨識控制器手動關麥會凍結句段但不插入中斷標記',
   assert.equal(conversation.segments[0].status, 'unconfirmed');
   assert.equal(conversation.segments.some(item => item.source === 'interruption'), false);
 });
+
+test('正式控制器承接每秒五字與 3/5/10/20/30 秒重啟，並接收單次 200 字湧入', () => {
+  for (const pauseSeconds of [3, 5, 10, 20, 30]) {
+    let clock = 1000, pending;
+    const conversation = createConversation({ clock: () => clock }), recognizers = [];
+    class InjectedRecognition {
+      constructor() { recognizers.push(this); }
+      start() { this.onstart(); }
+      abort() {}
+    }
+    const speech = createSpeechController({
+      Recognition: InjectedRecognition, now: () => clock,
+      schedule: fn => { pending = fn; return 1; }, cancel() {},
+      onSessionStart(id, info) {
+        conversation.beginSession(id);
+        if (info.previousEndReason === 'restart' && info.gapMs >= 2000) conversation.addInterruption();
+      },
+      onResult: (finals, interim, id) => conversation.updateSpeech(id, finals, interim),
+      onSessionEnd: ({ sessionId, reason }) => conversation.endSession(sessionId, { reason }),
+      onStatus() {}, onError() {}
+    });
+    speech.start();
+    const first = recognizers[0];
+    for (let index = 1; index <= 5; index++) {
+      clock += 200;
+      first.onresult({ results: [{ 0: { transcript: '字'.repeat(index) }, isFinal: false }] });
+    }
+    assert.equal(conversation.segments[0].text, '字'.repeat(5));
+    first.onend(); clock += pauseSeconds * 1000; pending();
+    assert.ok(conversation.segments.some(item => item.source === 'interruption'));
+    const surge = '湧'.repeat(200);
+    recognizers[1].onresult({ results: [{ 0: { transcript: surge }, isFinal: true }] });
+    assert.ok(conversation.segments.some(item => item.text === surge && item.status === 'final'));
+    speech.stop('manual');
+  }
+});
