@@ -43,7 +43,7 @@ h1 { font-size: clamp(20px,4vw,28px); }
 #home-notice { min-height: 1.5em; color: #7c3e05; text-align: center; }
 .home-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(100%,460px); margin: 0 auto 26px; }
 .home-actions button { min-height: 56px; font-size: 18px; }
-#update-app { margin: 0 auto 10px; }
+#update-app { position: fixed; z-index: 3; left: 50%; bottom: max(48px,env(safe-area-inset-bottom)); transform: translateX(-50%); white-space: nowrap; }
 footer { margin-top: auto; text-align: center; font-size: 12px; }
 footer span { margin-left: 6px; }
 dialog { width: min(94vw,600px); max-height: 90dvh; overflow: auto; padding: 18px; border: 1px solid var(--edge); border-radius: 18px; background: var(--paper); color: var(--ink); }
@@ -61,6 +61,10 @@ textarea { resize: vertical; }
 .phrase-row > button:first-child { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 .phrase-list button { min-height: 56px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 .settings-grid { display: grid; gap: 14px; }
+.advanced-settings { padding: 10px; border: 1px dashed var(--edge); border-radius: 10px; color: var(--muted); }
+.advanced-settings summary { cursor: pointer; font-weight: 700; }
+.checkbox-label { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.checkbox-label input { width: 20px; height: 20px; }
 .settings-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--edge); }
 
 #conversation {

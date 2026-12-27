@@ -26,7 +26,7 @@ test('舊設定遷移並保存降亮與直排選項', () => {
     phrases: ['保留'], settings: { mode: 'large', size: 4, speed: 3.5, theme: 'light', idleDim: false } })]]);
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   const data = loadData(storage);
-  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 0, railSide: 'right', visibleLines: 3 });
+  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 0, railSide: 'right', visibleLines: 3, testFastMode: false });
   data.settings.idleMinutes = 5; data.settings.railSide = 'left'; saveData(storage, data);
   assert.deepEqual(loadData(storage), data);
 });

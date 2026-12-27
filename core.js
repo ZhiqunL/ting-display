@@ -17,8 +17,8 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
 const SPEED_LEVELS = Object.freeze([1, 2, 3, 4, 5]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right', visibleLines: 3 });
-const SETTINGS_REVISION = 4;
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right', visibleLines: 3, testFastMode: false });
+const SETTINGS_REVISION = 5;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
   return { version: 4, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
@@ -71,7 +71,8 @@ function validateData(data) {
     mode: data.version === 4 ? s.mode : s.mode === 'marquee' ? 'marquee' : 'roll',
     size, speed: Math.round(speed), theme: s.theme, idleMinutes,
     railSide: s.railSide === 'left' ? 'left' : 'right',
-    visibleLines: [2, 3, 4].includes(s.visibleLines) ? s.visibleLines : 3
+    visibleLines: [2, 3, 4].includes(s.visibleLines) ? s.visibleLines : 3,
+    testFastMode: s.testFastMode === true
   } };
 }
 function loadData(storage) {
