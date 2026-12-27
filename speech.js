@@ -99,12 +99,16 @@
   }
 
   // 連續辨識結束時依使用者意圖重啟，錯誤與停止會取消重啟。
-  function createSpeechController({ Recognition, onResult, onStatus, onError, onSessionEnd = () => {}, schedule = setTimeout, cancel = clearTimeout }) {
+  function createSpeechController({ Recognition, onResult, onStatus, onError, onSessionStart = () => {}, onSessionEnd = () => {}, schedule = setTimeout, cancel = clearTimeout }) {
     let recognizer = null, wanted = false, restart = 0, generation = 0;
-    function stop() {
+    function stop(reason = 'manual') {
+      const oldId = generation, old = recognizer;
       wanted = false; ++generation; cancel(restart);
-      const old = recognizer; recognizer = null;
-      if (old) { try { old.abort(); } catch {} }
+      recognizer = null;
+      if (old) {
+        onSessionEnd({ sessionId: oldId, reason });
+        try { old.abort(); } catch {}
+      }
       onStatus(false);
     }
     function begin() {
@@ -114,7 +118,10 @@
         r.lang = 'zh-TW'; r.continuous = true; r.interimResults = true;
         if ('processLocally' in r) r.processLocally = false;
         const finals = new Set();
-        r.onstart = () => { if (id === generation) onStatus(true); };
+        r.onstart = () => {
+          if (id !== generation) return;
+          onSessionStart(id); onStatus(true);
+        };
         r.onresult = event => {
           if (id !== generation) return;
           const confirmed = []; let interim = '';
@@ -124,23 +131,23 @@
               if (!finals.has(i)) { finals.add(i); confirmed.push(text); }
             } else interim += text;
           }
-          onResult(confirmed, interim);
+          onResult(confirmed, interim, id);
         };
         r.onerror = event => {
           if (id !== generation) return;
           if (event.error === 'no-speech') return;
-          stop(); onError('語音辨識失敗，請改用打字展示。');
+          stop('error'); onError('語音辨識失敗，請改用打字展示。');
         };
         r.onend = () => {
           if (id !== generation) return;
           recognizer = null; ++generation;
           const endedGeneration = generation;
-          onSessionEnd(); onStatus(false);
+          onSessionEnd({ sessionId: id, reason: 'restart' }); onStatus(false);
           if (wanted) restart = schedule(() => { if (wanted && endedGeneration === generation) begin(); }, 250);
         };
         r.start();
       } catch {
-        stop(); onError('無法啟動語音辨識，請改用打字展示。');
+      stop('error'); onError('無法啟動語音辨識，請改用打字展示。');
       }
     }
     return {

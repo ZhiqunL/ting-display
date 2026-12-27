@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { get } from 'node:http';
 import vm from 'node:vm';
 
-const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './display-tools.js', './speech.js',
+const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './conversation.js', './display-tools.js', './speech.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 // 本機測試伺服器使用隨機埠，直接透過 HTTP 讀取以避免 fetch 的埠限制。
