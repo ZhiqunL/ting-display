@@ -27,7 +27,7 @@ test('裝置設定搬移保留舊選項與常用句，後續修改照常保存',
   const map = new Map([[STORAGE_KEY, JSON.stringify(old)]]);
   const storage = { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) };
   const first = loadData(storage);
-  assert.deepEqual(first.settings, { mode: 'large', size: 4, speed: 4, theme: 'light', idleMinutes: 3, vertical: false });
+  assert.deepEqual(first.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 3, railSide: 'right' });
   assert.deepEqual(first.phrases, ['保留句']);
   first.settings.speed = 3; saveData(storage, first);
   assert.equal(loadData(storage).settings.speed, 3);
@@ -106,7 +106,7 @@ test('舊設定遷移保留常用句並寫回新格式', () => {
   const map = new Map([[STORAGE_KEY, JSON.stringify(old)]]);
   const storage = { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) };
   const migrated = loadData(storage);
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.version, 4);
   assert.deepEqual(migrated.phrases, old.phrases);
   assert.equal(migrated.settings.size, 6);
   assert.equal(migrated.settings.speed, 3);
@@ -114,7 +114,7 @@ test('舊設定遷移保留常用句並寫回新格式', () => {
   assert.deepEqual(JSON.parse(map.get(STORAGE_KEY)), migrated);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 50, speed: 20 } }).settings.size, 10);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 150, speed: 200 } }).settings.speed, 3);
-  assert.deepEqual(defaultData().settings, { mode: 'marquee', size: 6, speed: 2, theme: 'light', idleMinutes: 3, vertical: false });
+  assert.deepEqual(defaultData().settings, { mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right' });
   assert.throws(() => validateData({ ...migrated, settings: { ...migrated.settings, speed: 2.3 } }));
 });
 test('可用寬含安全邊距，直向特大每行四字並平衡換行', () => {
@@ -126,7 +126,7 @@ test('可用寬含安全邊距，直向特大每行四字並平衡換行', () =>
 });
 test('橫向依實際寬高計算容量並保留完整文字', () => {
   const text = '一二三四五六七八九十'.repeat(6);
-  const state = openDisplay(createDisplayState(), createMessage(text), { ...defaultData().settings, mode: 'large' }, 800, 400);
+  const state = openDisplay(createDisplayState(), createMessage(text), { ...defaultData().settings, mode: 'large', size: 6 }, 800, 400);
   assert.equal(state.metrics.font, 122);
   assert.equal(state.metrics.lines, 2);
   assert.equal(state.metrics.capacity, 12);
@@ -151,7 +151,7 @@ test('舊模式與備份遷移保留常用句', () => {
   for (const mode of ['auto', 'static', 'segments', 'marquee']) {
     const old = { version: 2, phrases: ['測試句'], settings: { mode, size: 6, speed: 2.5, theme: 'dark' } };
     const next = validateData(old);
-    assert.equal(next.settings.mode, mode === 'marquee' ? 'marquee' : 'large');
+    assert.equal(next.settings.mode, mode === 'marquee' ? 'marquee' : 'roll');
     assert.deepEqual(next.phrases, old.phrases);
   }
 });

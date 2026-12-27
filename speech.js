@@ -99,13 +99,15 @@
   }
 
   // 連續辨識結束時依使用者意圖重啟，錯誤與停止會取消重啟。
-  function createSpeechController({ Recognition, onResult, onStatus, onError, onSessionStart = () => {}, onSessionEnd = () => {}, schedule = setTimeout, cancel = clearTimeout }) {
-    let recognizer = null, wanted = false, restart = 0, generation = 0;
+  function createSpeechController({ Recognition, onResult, onStatus, onError, onSessionStart = () => {}, onSessionEnd = () => {},
+    schedule = setTimeout, cancel = clearTimeout, now = () => Date.now() }) {
+    let recognizer = null, wanted = false, restart = 0, generation = 0, lastEndAt = null, lastEndReason = null;
     function stop(reason = 'manual') {
       const oldId = generation, old = recognizer;
       wanted = false; ++generation; cancel(restart);
       recognizer = null;
       if (old) {
+        lastEndAt = now(); lastEndReason = reason;
         onSessionEnd({ sessionId: oldId, reason });
         try { old.abort(); } catch {}
       }
@@ -120,7 +122,8 @@
         const finals = new Set();
         r.onstart = () => {
           if (id !== generation) return;
-          onSessionStart(id); onStatus(true);
+          const gapMs = lastEndAt === null ? 0 : Math.max(0, now() - lastEndAt);
+          onSessionStart(id, { gapMs, previousEndReason: lastEndReason }); onStatus(true);
         };
         r.onresult = event => {
           if (id !== generation) return;
@@ -142,6 +145,7 @@
           if (id !== generation) return;
           recognizer = null; ++generation;
           const endedGeneration = generation;
+          lastEndAt = now(); lastEndReason = 'restart';
           onSessionEnd({ sessionId: id, reason: 'restart' }); onStatus(false);
           if (wanted) restart = schedule(() => { if (wanted && endedGeneration === generation) begin(); }, 250);
         };

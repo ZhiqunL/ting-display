@@ -13,87 +13,128 @@
 </head>
 <body>
   <main id="home">
-    <header class="mast"><button id="open-settings" class="gear" aria-label="設定">設定</button></header>
-    <div id="home-actions" class="home-actions">
-      <button id="start-voice" class="hero-voice">
-        <span id="start-voice-label">開始講話</span>
-        </button>
-      <div id="secondary-actions" class="secondary-actions">
-        <button id="open-typing" class="secondary-btn">打字</button>
-        <button id="open-phrase-list" class="secondary-btn">常用句</button>
-      </div>
-    </div>
-    <p id="notice" role="status" aria-live="polite"></p>
-    <button id="update-app" hidden>有新版本，點此更新</button>
-    <footer>文字與設定儲存在此瀏覽器。 <span id="app-version"></span></footer>
+    <header class="home-head">
+      <div class="home-brand"><span aria-hidden="true">◉</span><div><h1>聽無來看覓</h1><p>面對面交談的大字展示</p></div></div>
+      <button id="open-settings" class="gear">⚙ 設定</button>
+    </header>
+    <section class="home-start">
+      <button id="start-voice" class="hero-voice"><span class="mic-symbol" aria-hidden="true">🎙</span><span id="start-voice-label">開始講話</span></button>
+      <button id="resume-conversation" class="resume-home" hidden>繼續對話</button>
+      <p id="home-notice" role="status" aria-live="polite"></p>
+    </section>
+    <nav class="home-actions" aria-label="其他輸入方式">
+      <button id="open-typing"><span aria-hidden="true">⌨</span> 打字</button>
+      <button id="open-phrase-list"><span aria-hidden="true">☷</span> 常用句</button>
+    </nav>
+    <button id="update-app" hidden>有新版可用，更新</button>
+    <footer>對話只保留在本次開啟期間。<span id="app-version"></span></footer>
   </main>
-  <dialog id="typing-dialog" aria-labelledby="write-title">
-    <div class="heading"><button id="close-typing">← 返回</button><h2 id="write-title">打字展示</h2></div>
-    <label for="message">輸入要給對方看的文字</label>
+
+  <dialog id="typing-dialog" aria-labelledby="typing-title">
+    <div class="dialog-head"><button id="close-typing">← 返回</button><h2 id="typing-title">打字展示</h2></div>
+    <p id="typing-help" class="helper">送出文字會暫停收音並以插播頁展示。</p>
+    <label for="message">輸入要展示的文字</label>
     <textarea id="message" rows="4" maxlength="50000" placeholder="在這裡輸入文字"></textarea>
-    <div class="row"><button id="show" class="primary" disabled>展示大字</button><button id="quick-add" disabled>新增至常用句</button><button id="clear">清除輸入</button></div>
-    <p id="quick-notice" role="status" aria-live="polite"></p>
+    <div class="dialog-actions"><button id="type-dictate">🎤 聽寫填入</button><button id="show" class="primary" disabled>插播文字</button></div>
   </dialog>
+
   <dialog id="phrases-dialog" aria-labelledby="phrase-title">
-    <div class="heading"><button id="close-phrases-dialog">← 返回</button><h2 id="phrase-title">常用句</h2><button id="add-phrase-btn" class="primary">＋ 新增</button></div>
-    <p class="hint">點一下直接展示；長按句子可編輯或刪除。</p>
-    <div id="phrases" class="phrases"></div>
+    <div class="dialog-head"><button id="close-phrases-dialog">← 返回</button><h2 id="phrase-title">常用句</h2><button id="add-phrase-btn" class="primary">＋ 新增</button></div>
+    <p class="helper">點一句就以插播頁展示。</p>
+    <div id="phrases" class="phrase-list"></div>
   </dialog>
-  <dialog id="settings">
-      <div class="heading"><button id="close-settings">← 返回</button><h2>設定</h2></div>
-      <p id="settings-notice" role="status" aria-live="polite"></p>
-      <div class="settings">
-        <label>字體預設
-          <select id="size"><option value="4">特大（每行約 4 字）</option><option value="5">大（每行約 5 字）</option><option value="6">中（每行約 6 字）</option><option value="8">小（每行約 8 字）</option><option value="10">特小（每行約 10 字）</option></select>
-          <output id="size-value"></output>
-        </label>
-        <label>配色 <select id="theme"><option value="light">米白底深字（預設）</option><option value="dark">深灰底柔白字</option><option value="yellow">深灰底黃字</option></select></label>
-        <label>預設模式 <select id="mode"><option value="large">大字展示</option><option value="marquee">跑馬燈</option></select></label>
-        <label>閒置降亮 <select id="idle-minutes"><option value="1">1 分鐘</option><option value="3">3 分鐘</option><option value="5">5 分鐘</option><option value="0">常亮</option></select></label>
-        <label><input id="vertical" type="checkbox"> 大字直排</label>
-        <button id="reset-hints">重置操作提示</button>
-        <div class="row"><button id="export">匯出常用句 JSON</button><button id="import">匯入常用句 JSON</button><input id="file" type="file" accept=".json,application/json" hidden></div>
-        <button id="clear-all-data" class="danger">清除資料</button>
-        <div class="settings-footer"><span id="settings-version"></span><button id="check-update">檢查更新</button></div>
-      </div>
-  </dialog>
-  <dialog id="editor">
-    <div class="heading"><button id="close-editor">← 返回</button><h2 id="editor-title">新增常用句</h2></div>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="dialog-head"><button id="close-editor">← 返回</button><h2 id="editor-title">新增常用句</h2></div>
     <label for="phrase-input">句子內容</label>
-    <textarea id="phrase-input" rows="3" maxlength="50000" placeholder="輸入常用句，或點「用講的」"></textarea>
-    <div class="row"><button id="dictate-phrase">🎤 用講的</button><button id="save-phrase" class="primary">儲存</button><button id="cancel-edit" hidden>取消編輯</button></div>
-    <p id="dictate-notice" role="status" aria-live="polite"></p>
-    <div id="phrase-edit-actions" class="row" hidden><button id="delete-phrase" class="danger">刪除此句</button></div>
+    <textarea id="phrase-input" rows="3" maxlength="50000"></textarea>
+    <p id="phrase-error" class="notice" role="status"></p>
+    <div class="dialog-actions"><button id="delete-phrase" class="danger" hidden>刪除此句</button><button id="save-phrase" class="primary">儲存</button></div>
   </dialog>
-  <section id="display" hidden aria-label="大字展示">
-    <div id="stage">
-      <div id="viewport"><div id="display-text"></div></div>
-      <div id="speech-view" hidden><div id="speech-line"><span id="speech-final"></span><span id="speech-interim"></span></div></div>
-      <div id="display-hint" hidden aria-hidden="true"></div>
-      <div id="phrase-overlay" class="display-panel" hidden><section id="phrase-panel" aria-label="選擇常用句"><button id="close-phrases">← 返回</button><h2>常用句</h2><div id="display-phrases"></div></section></div>
-      <div id="adjust-panel" class="display-panel" hidden><section><button id="close-adjust">← 返回</button><h2 id="adjust-title"></h2><div id="adjust-content"></div></section></div>
-      <div id="idle-shade" hidden></div>
-      <span id="listening-indicator" hidden><i></i> 聆聽中</span>
-      <div id="voice-controls" hidden><p id="review-hint" hidden>已暫停，滑動可回看 · 左右滑動可回看前面的字</p><button id="voice-toggle">■ 停止</button><button id="latest" hidden>回到最新</button></div>
-      <p id="speech-notice" role="status" aria-live="polite" hidden></p>
-      <div id="controls" class="controls">
-        <button id="exit">結束展示</button>
-        <button id="open-phrases">常用句</button>
-        <button id="display-theme">配色</button>
-        <button id="rotate">旋轉 90°</button>
-        <button id="display-size">字體 <span id="current-size"></span></button>
-        <span id="marquee-controls" hidden><button id="display-speed">速度 <span id="current-speed"></span></button></span>
-        <button id="display-vertical" hidden>直排</button>
-      </div>
-      <span id="page-count" hidden aria-live="polite"></span>
+
+  <dialog id="settings">
+    <div class="dialog-head"><button id="close-settings">← 返回</button><h2>設定</h2></div>
+    <p id="settings-notice" class="notice" role="status" aria-live="polite"></p>
+    <div class="settings-grid">
+      <label>預設字級
+        <select id="size"><option value="10">最小</option><option value="8">小</option><option value="6">中</option><option value="5">大</option><option value="4">最大</option></select>
+      </label>
+      <label>配色
+        <select id="theme"><option value="light">米白底深字</option><option value="dark">深灰底柔白字</option></select>
+      </label>
+      <label>跑馬燈速度
+        <select id="speed"><option value="1">慢</option><option value="2">較慢</option><option value="3">正常</option><option value="4">較快</option><option value="5">快</option></select>
+      </label>
+      <label>閒置降亮
+        <select id="idle-minutes"><option value="1">1 分鐘</option><option value="3">3 分鐘</option><option value="5">5 分鐘</option><option value="0">常亮</option></select>
+      </label>
+      <div class="settings-footer"><span id="settings-version"></span><button id="check-update">檢查更新</button></div>
     </div>
-  </section>
+  </dialog>
+
+  <main id="conversation" class="rail-right" hidden aria-label="對話展示">
+    <header class="conversation-header">
+      <span class="conversation-title">聽無來看覓</span>
+      <span id="listening-state" class="listen-state"><i></i><span id="listening-label">已暫停</span></span>
+      <span id="conversation-notice" class="conversation-notice" role="status" aria-live="polite"></span>
+    </header>
+    <div class="conversation-layout">
+      <section id="reader" class="reader" aria-label="對話內容">
+        <div id="roll-view" class="reading-view roll-view"></div>
+        <section id="pop-view" class="reading-view pop-view" hidden aria-label="整頁展示">
+          <div id="pop-context" class="pop-context" hidden></div>
+          <div id="pop-body" class="pop-body"></div>
+          <div class="pop-pagination"><button id="pop-prev" aria-label="上一頁">‹</button><span id="pop-page-number"></span><button id="pop-next" aria-label="下一頁">›</button></div>
+        </section>
+        <div id="marquee-view" class="reading-view marquee-view" hidden><div id="marquee-track" class="marquee-track"></div></div>
+        <button id="back-latest" class="back-latest" hidden>後面有新內容 · 回到最新</button>
+        <section id="insert-cover" class="insert-cover" hidden aria-label="插播內容">
+          <span id="insert-paused" class="paused-label">已暫停聆聽</span>
+          <div id="insert-text" class="insert-text"></div>
+          <button id="insert-return" class="primary">繼續聆聽</button>
+        </section>
+        <section id="idle-cover" class="idle-cover" hidden aria-label="閒置對話">
+          <h2>這段對話已閒置一段時間</h2>
+          <p>對話內容只在記憶體中保存。</p>
+          <div class="dialog-actions"><button id="idle-continue" class="primary">接續對話</button><button id="idle-new" class="danger">開新對話</button></div>
+        </section>
+      </section>
+      <nav id="control-rail" class="control-rail" aria-label="常駐對話控制">
+        <button id="mic-toggle" class="rail-button"><span aria-hidden="true">🎙</span><span id="mic-label">開始聆聽</span></button>
+        <button id="rail-phrases" class="rail-button"><span aria-hidden="true">☷</span><span>常用句</span></button>
+        <button id="rail-typing" class="rail-button"><span aria-hidden="true">⌨</span><span>打字</span></button>
+        <button id="mode-toggle" class="rail-button"><span aria-hidden="true">▤</span><span id="mode-label">roll-up</span></button>
+        <button id="more-toggle" class="rail-button"><span aria-hidden="true">•••</span><span>更多</span></button>
+      </nav>
+    </div>
+    <section id="more-panel" class="more-panel" hidden aria-label="更多設定">
+      <div class="dialog-head"><h2>更多</h2><button id="close-more">← 返回</button></div>
+      <label class="control-label">字級五檔</label>
+      <div id="font-controls" class="font-controls"></div>
+      <label class="control-label" for="conversation-theme">配色</label>
+      <select id="conversation-theme"><option value="light">米白底深字</option><option value="dark">深灰底柔白字</option></select>
+      <label class="control-label" for="conversation-speed">跑馬燈速度</label>
+      <select id="conversation-speed"><option value="1">慢</option><option value="2">較慢</option><option value="3">正常</option><option value="4">較快</option><option value="5">快</option></select>
+      <button id="swap-rail">控制列換到左側</button>
+      <button id="flip-reading">翻轉展示 180°</button>
+      <button id="export-log">匯出隱私 LOG</button>
+      <button id="end-dialog-open" class="danger">結束對話</button>
+    </section>
+    <dialog id="end-dialog">
+      <div class="dialog-head"><h2>結束對話？</h2></div>
+      <p>結束後會清除這段對話的記憶體內容。沒有自動備份。</p>
+      <div class="dialog-actions"><button id="keep-dialog" class="primary">繼續對話</button><button id="confirm-end" class="danger">結束並清除</button></div>
+    </dialog>
+  </main>
+
   <script defer src="./version.js"></script>
   <script defer src="./core.js"></script>
   <script defer src="./conversation.js"></script>
   <script defer src="./modes.js"></script>
+  <script defer src="./log.js"></script>
   <script defer src="./display-tools.js"></script>
   <script defer src="./speech.js"></script>
+  <script defer src="./test-mode.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

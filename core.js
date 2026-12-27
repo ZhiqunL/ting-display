@@ -17,11 +17,11 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
 const SPEED_LEVELS = Object.freeze([1, 2, 3, 4, 5]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'marquee', size: 6, speed: 2, theme: 'light', idleMinutes: 3, vertical: false });
-const SETTINGS_REVISION = 2;
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right' });
+const SETTINGS_REVISION = 3;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
-  return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
+  return { version: 4, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
 }
 function validPhrase(s) {
   return typeof s === 'string' && !!s.trim() && s.length <= MAX_TEXT;
@@ -44,12 +44,13 @@ function changePhrases(phrases, action, index, value) {
   return next;
 }
 function validateData(data) {
-  if (!data || ![1, 2, 3].includes(data.version) || !Array.isArray(data.phrases) ||
+  if (!data || ![1, 2, 3, 4].includes(data.version) || !Array.isArray(data.phrases) ||
       data.phrases.length > 200 || !data.phrases.every(validPhrase) || !data.settings) {
     throw new Error('備份格式不正確。');
   }
   const s = data.settings;
-  const modes = data.version === 3 ? ['large', 'marquee'] : ['auto', 'static', 'marquee', 'segments'];
+  const modes = data.version === 4 ? ['roll', 'pop', 'marquee']
+    : data.version === 3 ? ['large', 'marquee'] : ['auto', 'static', 'marquee', 'segments'];
   if (!modes.includes(s.mode) ||
       !['dark', 'light', 'yellow'].includes(s.theme) || !Number.isFinite(s.size) || !Number.isFinite(s.speed)) {
     throw new Error('設定格式不正確。');
@@ -66,9 +67,10 @@ function validateData(data) {
     : s.size;
   const speed = data.version === 1 ? Math.max(1, Math.min(5, Math.round(s.speed / 62 * 2) / 2)) : s.speed;
   const idleMinutes = [0, 1, 3, 5].includes(s.idleMinutes) ? s.idleMinutes : s.idleDim === false ? 0 : 3;
-  return { version: 3, settingsRevision: SETTINGS_REVISION, phrases: [...data.phrases], settings: {
-    mode: s.mode === 'marquee' ? 'marquee' : 'large', size, speed: Math.round(speed), theme: s.theme,
-    idleMinutes, vertical: s.vertical === true
+  return { version: 4, settingsRevision: SETTINGS_REVISION, phrases: [...data.phrases], settings: {
+    mode: data.version === 4 ? s.mode : s.mode === 'marquee' ? 'marquee' : 'roll',
+    size, speed: Math.round(speed), theme: s.theme, idleMinutes,
+    railSide: s.railSide === 'left' ? 'left' : 'right'
   } };
 }
 function loadData(storage) {
