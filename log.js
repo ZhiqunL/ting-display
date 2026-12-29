@@ -13,17 +13,17 @@
     'rail-change', 'font-change', 'speed-change', 'idle-cover', 'idle-resume', 'app-update-blocked'
   ]);
   const ALLOWED_FIELDS = new Set([
-    'sessionId', 'segmentId', 'length', 'mode', 'size', 'speed', 'theme',
+    'version', 'sessionId', 'segmentId', 'length', 'mode', 'size', 'speed', 'theme',
     'railSide', 'errorCode', 'elapsedMs', 'source', 'pageIndex', 'reason'
   ]);
 
-  function createActivityLog({ storage = null, clock = () => Date.now(), limit = MAX_LOGS } = {}) {
+  function createActivityLog({ storage = null, clock = () => Date.now(), limit = MAX_LOGS, version = 'unknown' } = {}) {
     let entries = [];
     if (storage) {
       try {
         const parsed = JSON.parse(storage.getItem(LOG_KEY) || '[]');
         if (Array.isArray(parsed)) entries = parsed.slice(-limit).filter(item =>
-          item && Number.isFinite(item.time) && ALLOWED_EVENTS.has(item.event));
+          item && Number.isFinite(item.time) && ALLOWED_EVENTS.has(item.event)).map(item => ({ ...item, version: item.version || 'unknown' }));
       } catch { entries = []; }
     }
     const persist = () => {
@@ -33,7 +33,7 @@
     return {
       record(event, metadata = {}) {
         if (!ALLOWED_EVENTS.has(event)) return false;
-        const row = { time: clock(), event };
+        const row = { time: clock(), event, version };
         for (const key of ALLOWED_FIELDS) {
           const value = metadata[key];
           if (typeof value === 'string' && value.length <= 80 ||

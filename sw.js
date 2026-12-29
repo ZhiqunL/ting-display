@@ -6,7 +6,7 @@
 importScripts('./version.js');
 const CACHE = 'ting-display-' + globalThis.APP_VERSION + '-' + self.registration.scope;
 const FILES = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './conversation.js', './modes.js', './log.js', './display-tools.js', './speech.js', './test-mode.js',
-  './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+  './manifest.webmanifest', './icon-192.svg', './icon-512.svg', './icon-maskable-192.svg', './icon-maskable-512.svg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(
     FILES.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' }))

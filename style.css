@@ -83,6 +83,8 @@ textarea { resize: vertical; }
 .rail-left .conversation-layout { grid-template-columns: 132px minmax(0,1fr); grid-template-areas: "rail reader"; }
 .reader { position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--edge); border-radius: 16px; background: var(--paper); grid-area: reader; }
 .reader.idle-dim .reading-view { opacity: .38; }
+.reader.idle-dim .insert-cover { opacity: .38; }
+#safe-area-probe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .reading-view { position: absolute; inset: 0; }
 .roll-view { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 20px; touch-action: pan-y; }
 .segment-block { margin: 0 0 10px; font-size: var(--font-size); line-height: 1.24; overflow-wrap: anywhere; }
@@ -94,8 +96,8 @@ textarea { resize: vertical; }
 .segment-block.unconfirmed::before { content: "● 未確認 "; font-size: 12px; font-weight: 700; }
 .segment-block.marker { width: fit-content; margin: 12px auto; padding: 5px 12px; border: 1px dashed var(--danger); border-radius: 999px; color: var(--danger); font-size: 14px; font-weight: 700; }
 .segment-block.inserted { border-left: 4px solid var(--accent); padding-left: 10px; }
-.pop-view { display: grid; grid-template-rows: auto 1fr auto; padding: 10px 16px; }
-.pop-context { color: var(--muted); font-size: calc(var(--font-size) * .48); line-height: 1.25; max-height: 1.3em; overflow: hidden; }
+.pop-view { display: grid; grid-template-rows: minmax(0,1fr) auto; padding: 10px 16px; }
+.pop-context { position: absolute; top: 10px; left: 16px; right: 16px; color: var(--muted); font-size: calc(var(--font-size) * .48); line-height: 1.25; max-height: 1.3em; overflow: hidden; }
 .pop-body { align-self: center; font-size: var(--font-size); line-height: 1.26; overflow-wrap: anywhere; }
 .pop-line { display: block; }
 .pop-line.interim { color: var(--interim); }
@@ -105,7 +107,7 @@ textarea { resize: vertical; }
 .pop-pagination span { min-width: 3em; text-align: center; color: var(--muted); font-weight: 700; }
 .pop-pagination button { min-width: 52px; min-height: 48px; font-size: 24px; }
 .marquee-view { display: flex; align-items: center; overflow: auto hidden; white-space: nowrap; overscroll-behavior: contain; touch-action: pan-x; }
-.marquee-view.marquee-listening { overflow-x: hidden; touch-action: none; }
+.marquee-view.marquee-listening { touch-action: pan-x; }
 .marquee-track { display: inline-flex; align-items: center; gap: 2em; min-width: max-content; padding: 0 2em; }
 .marquee-item { font-size: var(--font-size); font-weight: 700; }
 .marquee-item.old { color: var(--muted); }
@@ -114,6 +116,7 @@ textarea { resize: vertical; }
 .marquee-item.unconfirmed { color: var(--interim); text-decoration: underline dotted; }
 .marquee-item.marker { color: var(--danger); border: 1px dashed var(--danger); border-radius: 999px; padding: 5px 12px; font-size: 15px; }
 .back-latest { position: absolute; z-index: 3; bottom: 12px; left: 50%; transform: translateX(-50%); min-width: max-content; box-shadow: 0 3px 14px #0003; }
+.reader.pop-mode .back-latest { top: 8px; right: 8px; bottom: auto; left: auto; transform: none; min-height: 40px; min-width: 44px; padding: 5px 9px; font-size: 12px; }
 .insert-cover, .idle-cover { position: absolute; z-index: 6; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 18px; background: var(--paper); }
 .paused-label { color: var(--danger); font-size: 16px; font-weight: 750; }
 .insert-text { max-width: 95%; text-align: center; overflow-wrap: anywhere; font-size: var(--font-size); line-height: 1.25; font-weight: 700; }

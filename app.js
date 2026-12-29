@@ -17,16 +17,33 @@
   try { storage = globalThis.localStorage; storage.getItem('ting-display-v1'); }
   catch { const memory = new Map(); storage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) }; }
   let data = loadData(storage), conversation = createConversation();
-  let log = globalThis.ActivityLogTools.createActivityLog({ storage });
+  let log = globalThis.ActivityLogTools.createActivityLog({ storage, version });
   let mode = data.settings.mode, micIntent = false, listening = false, follow = true, pauseReason = null;
   let popLayout = { pages: [] }, popIndex = -1, popAnchor = null, popTimer = 0, popSignature = '';
   let insertReturn = null, editing = -1, idleTimer = 0, hardIdleTimer = 0, idleAt = 0, rotated = false;
   let dictation = null, dictationRestore = false, dictationTarget = null, dictationButton = null, dictationHelp = null, dictationStart = 0, dictationEnd = 0, dictationBase = '', watchdogTimer = 0, interimSince = 0;
   let marqueeFrame = 0, marqueeTime = 0, activeRegistration = null, waitingWorker = null, wakeLock = null;
-  let noticeTimer = 0;
+  let noticeTimer = 0, networkProbeTimer = 0, rollProgrammaticTop = null, updateRequested = false, updateReloading = false, presentationDismissed = false;
   const fontPx = { 10: 32, 8: 40, 6: 50, 5: 64, 4: 80 };
   const now = () => Date.now();
   const shouldListen = () => micIntent && pauseReason === null;
+  async function probeNetwork() {
+    if (navigator.onLine === false) return false;
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch('https://www.google.com/generate_204', { mode: 'no-cors', cache: 'no-store', signal: controller.signal });
+      return response.type === 'opaque' || response.ok;
+    } catch { return false; } finally { clearTimeout(timeout); }
+  }
+  async function waitForNetwork() {
+    clearTimeout(networkProbeTimer);
+    if (!micIntent || pauseReason !== 'offline') return;
+    if (await probeNetwork()) {
+      if (micIntent && pauseReason === 'offline') { pauseReason = null; setConversationNotice(''); startListening(); }
+      return;
+    }
+    renderState(); networkProbeTimer = setTimeout(waitForNetwork, 5000);
+  }
   function startListening() {
     if (!micIntent) return;
     if (!el('insert-cover').hidden) { pauseReason = 'insert'; renderState(); return; }
@@ -69,6 +86,7 @@
     },
     onStatus(value) { listening = value; renderState(); el('marquee-view').classList.toggle('marquee-listening', shouldListen()); if (value) armWatchdog(); },
     onError(message, code) {
+      if (code === 'network') { pauseReason = 'offline'; setConversationNotice('網路中斷，等待連線…', 0); log.record('speech-error', { errorCode: code }); renderState(); waitForNetwork(); return; }
       if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'retry-exhausted'].includes(code)) { micIntent = false; pauseReason = null; }
       el('conversation-notice').textContent = message; el('home-notice').textContent = message;
       log.record('speech-error', { errorCode: code || 'unknown' }); renderState();
@@ -93,7 +111,7 @@
   }
   function setConversationNotice(message, duration = 3500) {
     clearTimeout(noticeTimer); el('conversation-notice').textContent = message;
-    noticeTimer = message ? setTimeout(() => { el('conversation-notice').textContent = ''; }, duration) : 0;
+    noticeTimer = message && duration > 0 ? setTimeout(() => { el('conversation-notice').textContent = ''; }, duration) : 0;
   }
   function addInterruption(gapMs = 0) { conversation.addInterruption(); log.record('interruption-marker', { elapsedMs: gapMs }); render(); }
   function renderState() {
@@ -151,6 +169,9 @@
     el('pop-page-number').textContent = `${popIndex + 1} / ${popLayout.pages.length}`;
     el('pop-prev').disabled = popIndex === 0; el('pop-next').disabled = popIndex >= popLayout.pages.length - 1;
     popAnchor = page.startAnchor;
+    el('back-latest').hidden = follow;
+    el('back-latest').hidden = follow;
+    el('back-latest').hidden = follow;
   }
   function renderMarquee() {
     const track = el('marquee-track'), before = el('marquee-view').scrollLeft;
@@ -172,6 +193,7 @@
     el('marquee-view').classList.toggle('marquee-listening', shouldListen());
     el('mode-label').textContent = mode === 'roll' ? '連續' : mode === 'pop' ? '整頁' : '跑馬';
     el('conversation').classList.toggle('rail-left', data.settings.railSide === 'left');
+    el('reader').classList.toggle('pop-mode', mode === 'pop');
     el('more-panel').classList.toggle('rail-left', data.settings.railSide === 'left');
     renderRoll(); renderPop(); renderMarquee(); renderState();
     el('back-latest').hidden = follow;
@@ -185,9 +207,18 @@
     if (phrase) insert(phrase, 'phrase');
     requestPresentation();
   }
-  function requestPresentation() {
-    try { const request = document.documentElement.requestFullscreen?.(); request?.catch?.(() => {}); } catch {}
-    try { screen.orientation?.lock?.('landscape')?.catch?.(() => {}); } catch {}
+  async function requestPresentation(force = false) {
+    if (el('conversation').hidden || (presentationDismissed && !force)) return;
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+      if (!document.fullscreenElement) throw new Error('fullscreen denied');
+      if (!screen.orientation?.lock) throw new Error('orientation lock unsupported');
+      await screen.orientation.lock(data.settings.orientation);
+      el('restore-presentation').hidden = true;
+    } catch {
+      el('restore-presentation').textContent = `點一下恢復${data.settings.orientation === 'landscape' ? '橫屏' : '直屏'}`;
+      el('restore-presentation').hidden = false;
+    }
     acquireWakeLock();
   }
   async function acquireWakeLock() {
@@ -300,12 +331,31 @@
     else if (!follow && atLatest) follow = true;
     el('back-latest').hidden = follow;
   });
+  let marqueePointer = null;
+  el('marquee-view').addEventListener('pointerdown', event => { marqueePointer = { id: event.pointerId, x: event.clientX }; }, { passive: true });
+  el('marquee-view').addEventListener('pointermove', event => {
+    if (marqueePointer?.id !== event.pointerId || !follow || Math.abs(event.clientX - marqueePointer.x) < 12) return;
+    follow = false; el('back-latest').hidden = false; log.record('review-enter');
+  }, { passive: true });
+  el('marquee-view').addEventListener('pointerup', () => { marqueePointer = null; }, { passive: true });
+  el('marquee-view').addEventListener('pointercancel', () => { marqueePointer = null; }, { passive: true });
   let rollTouchY = null;
-  function enterRollReview() { follow = false; renderRoll(); el('roll-view').scrollTop = el('roll-view').scrollHeight; log.record('review-enter'); }
+  function enterRollReview() { if (!follow) return; follow = false; renderRoll(); const area = el('roll-view'); rollProgrammaticTop = Math.max(0, area.scrollHeight - area.clientHeight); area.scrollTop = rollProgrammaticTop; el('back-latest').hidden = false; log.record('review-enter'); }
   el('roll-view').addEventListener('wheel', e => { if (follow && e.deltaY < 0) enterRollReview(); });
   el('roll-view').addEventListener('touchstart', e => { rollTouchY = e.touches[0]?.clientY ?? null; }, { passive: true });
-  el('roll-view').addEventListener('touchend', e => { const y = e.changedTouches[0]?.clientY; if (follow && rollTouchY !== null && y > rollTouchY + 12) enterRollReview(); rollTouchY = null; }, { passive: true });
-  el('roll-view').onscroll = e => { if (!follow) { const bottom = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 30; if (bottom) { follow = true; renderRoll(); } } el('back-latest').hidden = follow; };
+  el('roll-view').addEventListener('touchend', e => {
+    const y = e.changedTouches[0]?.clientY;
+    if (rollTouchY !== null && y !== undefined) {
+      if (follow && y > rollTouchY + 12) enterRollReview();
+      else if (!follow && y < rollTouchY - 12 && el('roll-view').scrollHeight - el('roll-view').scrollTop - el('roll-view').clientHeight < 30) el('back-latest').click();
+    }
+    rollTouchY = null;
+  }, { passive: true });
+  el('roll-view').onscroll = e => {
+    if (rollProgrammaticTop !== null) { const programmatic = Math.abs(e.target.scrollTop - rollProgrammaticTop) < 1; rollProgrammaticTop = null; if (programmatic) return; }
+    if (!follow) { const bottom = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 30; if (bottom) { follow = true; renderRoll(); } }
+    el('back-latest').hidden = follow;
+  };
   el('pop-prev').onclick = () => { if (popIndex > 0) { if (follow) { follow = false; log.record('review-enter'); } popIndex--; renderPop(); } };
   el('pop-next').onclick = () => { if (popIndex < popLayout.pages.length - 1) { popIndex++; follow = popIndex === popLayout.pages.length - 1; renderPop(); } };
   el('pop-view').addEventListener('click', event => {
@@ -314,7 +364,7 @@
     if (event.clientX < rect.left + rect.width / 2) el('pop-prev').click(); else el('pop-next').click();
   });
   el('more-toggle').onclick = () => { el('more-panel').hidden = !el('more-panel').hidden; resetIdle(); };
-  el('conversation').addEventListener('pointerdown', () => { resetIdle(); if (!document.fullscreenElement) requestPresentation(); }, { passive: true });
+  el('conversation').addEventListener('pointerdown', () => { resetIdle(); if (!document.fullscreenElement && !presentationDismissed) requestPresentation(); }, { passive: true });
   el('conversation').addEventListener('wheel', resetIdle, { passive: true });
   el('close-more').onclick = () => { el('more-panel').hidden = true; };
   el('conversation-theme').onchange = el('theme').onchange = e => { data.settings.theme = e.target.value; persist(); setTheme(); log.record('theme-change', { theme: data.settings.theme }); };
@@ -325,19 +375,27 @@
   el('idle-minutes').onchange = e => { data.settings.idleMinutes = Number(e.target.value); persist(); resetIdle(); };
   el('test-fast-mode').checked = data.settings.testFastMode;
   el('test-fast-mode').onchange = e => { data.settings.testFastMode = e.target.checked; persist(); resetIdle(); };
+  el('layout-diagnostic').onclick = async () => {
+    const box = el('home').getBoundingClientRect(), safe = getComputedStyle(el('safe-area-probe'));
+    const report = JSON.stringify({ version, viewportHeight: globalThis.visualViewport?.height ?? globalThis.innerHeight, innerHeight: globalThis.innerHeight, scrollY: globalThis.scrollY, safeArea: { top: safe.paddingTop, right: safe.paddingRight, bottom: safe.paddingBottom, left: safe.paddingLeft }, home: { top: box.top, right: box.right, bottom: box.bottom, left: box.left, width: box.width, height: box.height } }, null, 2);
+    const output = el('diagnostic-output'); output.value = report; output.hidden = false;
+    try { await navigator.clipboard.writeText(report); el('settings-notice').textContent = '畫面量測已複製。'; } catch { el('settings-notice').textContent = '請複製下方量測內容。'; }
+  };
   el('swap-rail').onclick = () => { data.settings.railSide = data.settings.railSide === 'right' ? 'left' : 'right'; persist(); render(); log.record('rail-change', { railSide: data.settings.railSide }); };
+  el('orientation-toggle').onclick = () => { data.settings.orientation = data.settings.orientation === 'landscape' ? 'portrait' : 'landscape'; persist(); el('orientation-toggle').textContent = data.settings.orientation === 'landscape' ? '切換至直屏' : '切換至橫屏'; requestPresentation(true); };
+  el('restore-presentation').onclick = () => { presentationDismissed = false; requestPresentation(true); };
   el('flip-reading').onclick = () => { rotated = !rotated; el('reader').classList.toggle('rotate-reading', rotated); log.record('rotate'); };
-  el('export-log').onclick = () => { const blob = new Blob([JSON.stringify(log.snapshot(), null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'ting-display-log.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+  el('export-log').onclick = () => { const blob = new Blob([JSON.stringify(log.snapshot(), null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `ting-display-log-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
   el('end-dialog-open').onclick = () => el('end-dialog').showModal(); el('keep-dialog').onclick = () => el('end-dialog').close();
   el('confirm-end').onclick = () => { voice.stop('end'); micIntent = false; pauseReason = null; conversation.clear(); insertReturn = null; el('end-dialog').close(); el('insert-cover').hidden = true; el('more-panel').hidden = true; setConversationNotice(''); for (const id of ['typing-dialog','phrases-dialog','editor']) if (el(id).open) el(id).close(); el('conversation').hidden = true; el('home').hidden = false; el('resume-conversation').hidden = true; log.record('conversation-end'); if (history.state?.conversation) history.back(); try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} releaseWakeLock(); resetIdle(); };
   el('idle-continue').onclick = () => { el('idle-cover').hidden = true; log.record('idle-resume'); resetIdle(); };
   el('idle-new').onclick = () => { conversation.clear(); el('idle-cover').hidden = true; micIntent = false; render(); resetIdle(); };
   el('check-update').onclick = async () => { const note = el('settings-notice'); if (!activeRegistration) { note.textContent = '目前無法檢查更新。'; return; } try { await activeRegistration.update(); note.textContent = '檢查完成。'; } catch { note.textContent = '檢查更新失敗。'; } };
-  el('update-app').onclick = () => { if (conversation.segments.length) { log.record('app-update-blocked'); const message = '這段對話尚未結束，更新會清除內容。請先繼續或結束對話。'; if (el('conversation').hidden) el('home-notice').textContent = message; else setConversationNotice(message, 6000); return; } if (waitingWorker) waitingWorker.postMessage({ type: 'ACTIVATE_UPDATE' }); else location.reload(); };
+  el('update-app').onclick = () => { if (conversation.segments.length) { log.record('app-update-blocked'); const message = '這段對話尚未結束，更新會清除內容。請先繼續或結束對話。'; if (el('conversation').hidden) el('home-notice').textContent = message; else setConversationNotice(message, 6000); return; } if (waitingWorker) { updateRequested = true; waitingWorker.postMessage({ type: 'ACTIVATE_UPDATE' }); } else location.reload(); };
   window.addEventListener('offline', () => { if (micIntent) { pauseReason = 'offline'; if (voice.wanted) voice.stop('offline'); } el('home-notice').textContent = '目前離線，請改用打字。'; });
-  window.addEventListener('online', () => { el('home-notice').textContent = ''; if (pauseReason === 'offline') { pauseReason = el('insert-cover').hidden ? null : 'insert'; startListening(); } });
+  window.addEventListener('online', () => { el('home-notice').textContent = ''; if (pauseReason === 'offline') waitForNetwork(); });
   window.addEventListener('pagehide', () => { if (micIntent) { pauseReason = 'background'; if (voice.wanted) voice.stop('background'); } });
-  window.addEventListener('pageshow', () => { if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden) requestPresentation(); });
+  window.addEventListener('pageshow', () => { if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); });
   window.addEventListener('resize', () => { render(); });
   window.addEventListener('popstate', () => {
     if (el('conversation').hidden) return;
@@ -345,7 +403,7 @@
     if (!el('more-panel').hidden || dialog) {
       el('more-panel').hidden = true; dialog?.close(); history.pushState({ conversation: true }, ''); return;
     }
-    if (document.fullscreenElement) { try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} history.pushState({ conversation: true }, ''); return; }
+    if (document.fullscreenElement) { presentationDismissed = true; el('restore-presentation').textContent = `點一下恢復${data.settings.orientation === 'landscape' ? '橫屏' : '直屏'}`; el('restore-presentation').hidden = false; try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} history.pushState({ conversation: true }, ''); return; }
     micIntent = false; pauseReason = null; if (voice.wanted) voice.stop('manual');
     el('conversation').hidden = true; el('home').hidden = false;
     setConversationNotice('');
@@ -354,12 +412,13 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && micIntent && pauseReason !== 'insert' && pauseReason !== 'dictation') { pauseReason = 'background'; if (voice.wanted) voice.stop('background'); }
-    else if (!document.hidden) { acquireWakeLock(); if (pauseReason === 'background') { pauseReason = null; startListening(); } }
+    else if (!document.hidden) { acquireWakeLock(); if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (el('more-panel').hidden === false) el('more-panel').hidden = true; resetIdle(); } if (mode === 'pop' && e.key === 'ArrowLeft') el('pop-prev').click(); if (mode === 'pop' && e.key === 'ArrowRight') el('pop-next').click(); });
   el('app-version').textContent = '版本 ' + version; el('settings-version').textContent = '版本 ' + version;
-  el('theme').value = data.settings.theme; el('speed').value = String(data.settings.speed); el('conversation-speed').value = String(data.settings.speed); el('idle-minutes').value = String(data.settings.idleMinutes); el('visible-lines').value = String(data.settings.visibleLines);
+  el('theme').value = data.settings.theme; el('speed').value = String(data.settings.speed); el('conversation-speed').value = String(data.settings.speed); el('idle-minutes').value = String(data.settings.idleMinutes); el('visible-lines').value = String(data.settings.visibleLines); el('orientation-toggle').textContent = data.settings.orientation === 'landscape' ? '切換至直屏' : '切換至橫屏';
   setTheme(); setFont(); renderState(); resetIdle();
   if (navigator.onLine === false) el('home-notice').textContent = '目前離線，請改用打字。';
+  navigator.serviceWorker?.addEventListener('controllerchange', () => { if (updateRequested && !updateReloading) { updateReloading = true; location.reload(); } });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname))) navigator.serviceWorker.register('./sw.js').then(reg => { activeRegistration = reg; waitingWorker = reg.waiting; el('update-app').hidden = !waitingWorker; reg.addEventListener('updatefound', () => { const worker = reg.installing; worker?.addEventListener('statechange', () => { if (worker.state === 'installed' && navigator.serviceWorker.controller) { waitingWorker = worker; el('update-app').hidden = false; } }); }); }).catch(() => {});
 })();

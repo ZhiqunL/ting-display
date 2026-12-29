@@ -26,7 +26,7 @@ test('舊設定遷移並保存降亮與直排選項', () => {
     phrases: ['保留'], settings: { mode: 'large', size: 4, speed: 3.5, theme: 'light', idleDim: false } })]]);
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   const data = loadData(storage);
-  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 0, railSide: 'right', visibleLines: 3, testFastMode: false });
+  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 0, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
   data.settings.idleMinutes = 5; data.settings.railSide = 'left'; saveData(storage, data);
   assert.deepEqual(loadData(storage), data);
 });
@@ -93,15 +93,22 @@ test('辨識連續重啟、錯誤退避、權限錯誤停止及手動停止', ()
   first.onresult({ results: [final] }); first.onresult({ results: [final] });
   assert.deepEqual(results.map(r => r[0]), [['你好'], []]);
   first.onend(); tasks.shift()(); assert.equal(instances.length, 2);
-  instances[1].onerror({ error: 'network' });
-  assert.equal(speech.wanted, true); assert.equal(errors[0][1], 'network'); assert.equal(instances[1].aborted, true);
+  instances[1].onerror({ error: 'service-unavailable' });
+  assert.equal(speech.wanted, true); assert.equal(errors[0][1], 'service-unavailable'); assert.equal(instances[1].aborted, true);
   assert.equal(delays.at(-1), 1000); tasks.shift()(); assert.equal(instances.length, 3);
-  instances[2].onerror({ error: 'network' }); assert.equal(delays.at(-1), 2000);
+  instances[2].onerror({ error: 'service-unavailable' }); assert.equal(delays.at(-1), 2000);
   tasks.shift()(); assert.equal(instances.length, 4);
   instances[3].onerror({ error: 'not-allowed' });
   assert.equal(speech.wanted, false); assert.equal(errors.at(-1)[1], 'not-allowed');
   speech.start(); instances[4].onend(); speech.stop(); tasks.shift()();
   assert.equal(instances.length, 5); assert.equal(statuses.at(-1), false);
+});
+test('網路錯誤停止辨識器重試並交由連線恢復流程啟動', () => {
+  const instances = [], tasks = [], errors = [];
+  class Recognition { constructor() { instances.push(this); } start() { this.onstart?.(); } abort() {} }
+  const speech = createSpeechController({ Recognition, onResult() {}, onStatus() {}, onError: (...args) => errors.push(args), schedule: (fn, delay) => { tasks.push([fn, delay]); return tasks.length; }, cancel() {} });
+  speech.start(); instances[0].onerror({ error: 'network' });
+  assert.equal(speech.wanted, false); assert.equal(errors.at(-1)[1], 'network'); assert.equal(tasks.length, 0); assert.equal(instances.length, 1);
 });
 test('看門狗重啟凍結當前場次並丟棄舊辨識器遲到結果', () => {
   const instances = [], tasks = [], ends = [], starts = [], results = [];

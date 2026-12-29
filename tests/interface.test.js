@@ -25,6 +25,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   globalThis.localStorage = { getItem(key) { return values.get(key) ?? null; }, setItem(key, value) { values.set(key, value); } };
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
   globalThis.location = { protocol: 'file:', hostname: '' };
+  globalThis.fetch = async () => ({ type: 'opaque', ok: false });
   globalThis.history = { state: null, pushState(s) { this.state = s; }, back() {} };
   globalThis.requestAnimationFrame = () => 1; globalThis.cancelAnimationFrame = () => {};
   globalThis.setTimeout = () => 1; globalThis.clearTimeout = () => {};
@@ -43,8 +44,19 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   ] });
   assert.equal(get('pop-page-number').textContent, '1 / 2');
   get('pop-next').click(); assert.equal(get('pop-page-number').textContent, '2 / 2');
-  get('pop-prev').click(); assert.equal(get('pop-page-number').textContent, '1 / 2');
+  get('pop-prev').click(); assert.equal(get('pop-page-number').textContent, '1 / 2'); assert.equal(get('back-latest').hidden, false);
   get('back-latest').click(); assert.equal(get('pop-page-number').textContent, '2 / 2');
+  get('back-latest').hidden = true;
+  get('mode-toggle').click(); get('mode-toggle').click();
+  const roll = get('roll-view'); roll.scrollHeight = 1000; roll.clientHeight = 400;
+  roll.listeners.touchstart({ touches: [{ clientY: 100 }] });
+  roll.listeners.touchend({ changedTouches: [{ clientY: 150 }] });
+  assert.equal(get('back-latest').hidden, false);
+  roll.onscroll({ target: roll }); assert.equal(get('back-latest').hidden, false, 'programmatic scroll must not immediately close review');
+  roll.listeners.touchstart({ touches: [{ clientY: 100 }] });
+  roll.listeners.touchend({ changedTouches: [{ clientY: 50 }] });
+  assert.equal(get('back-latest').hidden, true, 'upward gesture at latest returns to follow');
+  get('mode-toggle').click();
   get('open-typing').click(); get('message').value = '測試插播文字'; get('message').oninput(); get('show').click();
   assert.equal(get('insert-text').textContent, '測試插播文字');
   assert.equal(get('insert-cover').hidden, false);
@@ -67,7 +79,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   get('mic-toggle').click(); get('mic-toggle').click();
   assert.equal(globalThis.lastRecognition, beforeOffline);
   assert.equal(get('listening-label').textContent, '離線等待中');
-  globalThis.navigator.onLine = true; windowEvents.online();
+  globalThis.navigator.onLine = true; windowEvents.online(); await Promise.resolve(); await Promise.resolve();
   assert.notEqual(globalThis.lastRecognition, beforeOffline);
   assert.equal(get('listening-label').textContent, '聆聽中');
 });

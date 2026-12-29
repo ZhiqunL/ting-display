@@ -141,6 +141,9 @@
           if (id !== generation) return;
           if (event.error === 'no-speech') return;
           const code = event.error || 'unknown';
+          if (code === 'network') {
+            stop('offline', false); onError('網路中斷，等待連線後再開始辨識。', 'network'); return;
+          }
           const fatal = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(code);
           stop('error', !fatal); onError('語音辨識失敗，請改用打字展示。', code);
           if (!fatal) {
