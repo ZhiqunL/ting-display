@@ -367,7 +367,7 @@
     if (event.clientX < rect.left + rect.width / 2) el('pop-prev').click(); else el('pop-next').click();
   });
   el('more-toggle').onclick = () => { el('more-panel').hidden = !el('more-panel').hidden; resetIdle(); };
-  el('conversation').addEventListener('pointerdown', event => { if (event.target?.id === 'idle-dimmer') { event.preventDefault(); resetIdle(); return; } resetIdle(); }, { passive: false });
+  el('conversation').addEventListener('pointerdown', event => { if (event.target?.id === 'idle-dimmer') return; resetIdle(); }, { passive: true });
   el('conversation').addEventListener('wheel', resetIdle, { passive: true });
   el('close-more').onclick = () => { el('more-panel').hidden = true; };
   el('conversation-theme').onchange = el('theme').onchange = e => { data.settings.theme = e.target.value; persist(); setTheme(); log.record('theme-change', { theme: data.settings.theme }); };

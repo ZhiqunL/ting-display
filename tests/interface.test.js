@@ -16,7 +16,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   }
   const elements = new Map(), documentEvents = {}; let fullscreenRequests = 0, fullscreenSucceeds = false;
   globalThis.document = { body: new Element(), fullscreenElement: null, documentElement: { style: { setProperty() {} }, async requestFullscreen() { fullscreenRequests++; if (!fullscreenSucceeds) throw Error('denied'); globalThis.document.fullscreenElement = {}; documentEvents.fullscreenchange?.(); } }, hidden: false,
-    getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
+    getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); elements.get(id).id = id; return elements.get(id); },
     createElement() { return new Element(); }, addEventListener(name, fn) { documentEvents[name] = fn; } };
   Object.defineProperty(globalThis, 'screen', { value: { orientation: { async lock() {}, unlock() {} } }, configurable: true });
   const windowEvents = {};
@@ -89,7 +89,11 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   const dimTimer = [...timers].reverse().find(timer => timer.delay === 180000);
   assert.ok(dimTimer, 'insert pause should schedule idle dim'); dimTimer.fn();
   assert.equal(get('idle-dimmer').hidden, false);
+  get('conversation').listeners.pointerdown({ target: get('idle-dimmer'), preventDefault() {} });
+  assert.equal(get('idle-dimmer').hidden, false, 'pointerdown must leave the overlay in place until click');
+  const insertReturnBeforeDimClick = get('insert-return').onclick;
   get('idle-dimmer').click();
+  assert.equal(get('insert-return').onclick, insertReturnBeforeDimClick);
   assert.equal(get('idle-dimmer').hidden, true, 'first tap clears only the dim overlay');
   assert.equal(get('insert-cover').hidden, false, 'first tap must not activate controls under the overlay');
   get('insert-return').click();
@@ -124,4 +128,9 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   const fatalErrorDim = [...timers].reverse().find(timer => timer.delay === 180000);
   assert.ok(fatalErrorDim, 'fatal speech error schedules the idle timer');
   fatalErrorDim.fn(); assert.equal(get('idle-dimmer').hidden, false, 'fatal speech error can still dim while idle');
+  const pageBeforeDimClick = get('pop-page-number').textContent;
+  get('conversation').listeners.pointerdown({ target: get('idle-dimmer'), preventDefault() {} });
+  assert.equal(get('idle-dimmer').hidden, false, 'fullscreen-mode pointerdown also waits for click');
+  get('idle-dimmer').click();
+  assert.equal(get('pop-page-number').textContent, pageBeforeDimClick, 'first tap does not trigger pop page controls');
 });

@@ -1,10 +1,10 @@
 # 測試報告
 
-版本 1.6.4，2026-12-30
+版本 1.6.5，2026-12-30
 
 ## 自動測試
 
-執行 `npm test`，46 項測試通過。涵蓋場次事件、辨識錯誤退避與看門狗、roll-up 回看離底門檻、pop-on 2／3／4 行、一句一頁、插播降亮與首點解除、恢復橫屏專用按鈕、LOG 白名單與啟動連線狀態、設定遷移。`?test=1` 可注入假辨識器到正式 controller。
+執行 `npm test`，46 項測試通過。涵蓋場次事件、辨識錯誤退避與看門狗、roll-up 回看離底門檻、pop-on 2／3／4 行、一句一頁、插播降亮與遮罩 pointerdown/click 不穿透、恢復橫屏專用按鈕、LOG 白名單與啟動連線狀態、設定遷移。`?test=1` 可注入假辨識器到正式 controller。
 
 `node --check app.js speech.js sw.js` 與 `git diff --check` 通過。
 

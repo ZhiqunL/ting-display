@@ -1,4 +1,4 @@
-# v1.6.4 browser verification checklist
+# v1.6.4–1.6.5 browser verification checklist
 
 Run from a local HTTPS or localhost server after clearing the old service-worker cache. These checks use a real browser and real scroll/layout events; mock DOM checks do not replace them.
 
@@ -24,7 +24,7 @@ Run from a local HTTPS or localhost server after clearing the old service-worker
 ## Idle dim
 
 1. Pause listening and wait for the configured dim timeout. Confirm the dark translucent layer covers the reader, including an active insert page.
-2. Tap once. Confirm only the layer clears; the insert-return or other control underneath is not activated.
+2. Tap once. Confirm pointerdown leaves the layer visible until click; only the layer clears, and the insert-return or other control underneath is not activated.
 3. Confirm listening and offline/reconnect waiting do not dim. Confirm insert-return restarts the idle timer from that interaction.
 
 ## Fullscreen restore
