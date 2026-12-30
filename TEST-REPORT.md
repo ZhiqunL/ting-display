@@ -1,11 +1,15 @@
 # 測試報告
 
-版本 1.6.3，2026-12-30
+版本 1.6.4，2026-12-30
 
 ## 自動測試
 
-執行 `npm test`，46 項測試通過。涵蓋場次事件、辨識錯誤退避與看門狗、pop-on 2／3／4 行、一句一頁、插播狀態切換、模式回看、LOG 白名單與設定遷移。`?test=1` 可注入假辨識器到正式 controller。
+執行 `npm test`，46 項測試通過。涵蓋場次事件、辨識錯誤退避與看門狗、roll-up 回看離底門檻、pop-on 2／3／4 行、一句一頁、插播降亮與首點解除、恢復橫屏專用按鈕、LOG 白名單與啟動連線狀態、設定遷移。`?test=1` 可注入假辨識器到正式 controller。
 
-## 待真機驗收
+`node --check app.js speech.js sw.js` 與 `git diff --check` 通過。
 
-Android Chrome／PWA 的辨識錯誤與恢復、wake lock、全螢幕橫屏、手機實際行數與 pop-on 按鈕位置仍需真機驗收。未推送、未打包 release。
+## 真瀏覽器／真機驗收
+
+此 Codex 執行環境沒有可用瀏覽器；不以 mock 測試宣稱真瀏覽器通過。顧問複審安排 headless Chromium 驗收，Android PWA 冷啟動／飛航、下拉重整與方向鎖仍待真機。步驟見 `BROWSER-CHECKLIST.md`。
+
+未推送、未打包 release。

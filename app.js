@@ -18,7 +18,8 @@
   catch { const memory = new Map(); storage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) }; }
   let data = loadData(storage), conversation = createConversation();
   let log = globalThis.ActivityLogTools.createActivityLog({ storage, version });
-  let mode = data.settings.mode, micIntent = false, listening = false, follow = true, pauseReason = null;
+  log.record('app-start', { online: navigator.onLine });
+  let mode = data.settings.mode, micIntent = false, listening = false, follow = true, pauseReason = null, rollLeftBottom = false;
   let popLayout = { pages: [] }, popIndex = -1, popAnchor = null, popTimer = 0, popSignature = '';
   let insertReturn = null, editing = -1, idleTimer = 0, hardIdleTimer = 0, idleAt = 0, rotated = false;
   let dictation = null, dictationRestore = false, dictationTarget = null, dictationButton = null, dictationHelp = null, dictationStart = 0, dictationEnd = 0, dictationBase = '', watchdogTimer = 0, interimSince = 0;
@@ -90,6 +91,7 @@
       if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'retry-exhausted'].includes(code)) { micIntent = false; pauseReason = null; }
       el('conversation-notice').textContent = message; el('home-notice').textContent = message;
       log.record('speech-error', { errorCode: code || 'unknown' }); renderState();
+      if (!micIntent) resetIdle();
     }
   });
 
@@ -102,10 +104,11 @@
   }
   function resetIdle() {
     clearTimeout(idleTimer); clearTimeout(hardIdleTimer); idleAt = now();
-    el('reader').classList.remove('idle-dim');
-    if (!micIntent && !el('conversation').hidden) {
+    el('reader').classList.remove('idle-dim'); el('idle-dimmer').hidden = true;
+    const idleEligible = !micIntent || pauseReason === 'insert';
+    if (idleEligible && !el('conversation').hidden) {
       const dimDelay = data.settings.testFastMode ? 5000 : data.settings.idleMinutes * 60000;
-      if (dimDelay) idleTimer = setTimeout(() => el('reader').classList.add('idle-dim'), dimDelay);
+      if (dimDelay) idleTimer = setTimeout(() => { el('reader').classList.add('idle-dim'); el('idle-dimmer').hidden = false; log.record('idle-dim'); }, dimDelay);
       hardIdleTimer = setTimeout(() => { el('idle-cover').hidden = false; log.record('idle-cover'); }, data.settings.testFastMode ? 10000 : 30 * 60000);
     }
   }
@@ -170,8 +173,6 @@
     el('pop-prev').disabled = popIndex === 0; el('pop-next').disabled = popIndex >= popLayout.pages.length - 1;
     popAnchor = page.startAnchor;
     el('back-latest').hidden = follow;
-    el('back-latest').hidden = follow;
-    el('back-latest').hidden = follow;
   }
   function renderMarquee() {
     const track = el('marquee-track'), before = el('marquee-view').scrollLeft;
@@ -199,6 +200,7 @@
     el('back-latest').hidden = follow;
   }
   function enter({ listen = false, phrase = null } = {}) {
+    presentationDismissed = false; rollLeftBottom = false;
     el('home').hidden = true; el('conversation').hidden = false;
     if (!history.state?.conversation) history.pushState({ conversation: true }, '');
     log.record('conversation-start', { mode });
@@ -209,6 +211,7 @@
   }
   async function requestPresentation(force = false) {
     if (el('conversation').hidden || (presentationDismissed && !force)) return;
+    if (force) presentationDismissed = false;
     try {
       if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.();
       if (!document.fullscreenElement) throw new Error('fullscreen denied');
@@ -304,7 +307,7 @@
   el('close-editor').onclick = () => el('editor').close(); el('save-phrase').onclick = () => { const text = el('phrase-input').value; if (!validPhrase(text)) { el('phrase-error').textContent = '請輸入非空白句子。'; return; } data.phrases = changePhrases(data.phrases, editing < 0 ? 'add' : 'edit', editing, text); persist(); el('editor').close(); phrasesRender(); };
   el('delete-phrase').onclick = () => { if (editing >= 0) { data.phrases = changePhrases(data.phrases, 'delete', editing); persist(); el('editor').close(); phrasesRender(); } };
   el('start-voice').onclick = () => { if (!voice.supported) { el('home-notice').textContent = '語音辨識不可用，請使用打字。'; return; } enter({ listen: true }); };
-  el('resume-conversation').onclick = () => { el('conversation').hidden = false; el('home').hidden = true; render(); resetIdle(); requestPresentation(); };
+  el('resume-conversation').onclick = () => { presentationDismissed = false; el('conversation').hidden = false; el('home').hidden = true; render(); resetIdle(); requestPresentation(); };
   el('mic-toggle').onclick = () => {
     micIntent = !micIntent;
     if (micIntent) {
@@ -323,8 +326,8 @@
     data.phrases = changePhrases(data.phrases, 'add', -1, text); persist();
     setConversationNotice('已新增至常用句。'); log.record('phrase-save', { length: Array.from(text).length });
   };
-  el('mode-toggle').onclick = () => { mode = mode === 'roll' ? 'pop' : mode === 'pop' ? 'marquee' : 'roll'; data.settings.mode = mode; persist(); follow = true; if (mode === 'pop') popIndex = Math.max(0, popLayout.pages.length - 1); render(); log.record('mode-change', { mode }); };
-  el('back-latest').onclick = () => { follow = true; if (mode === 'pop') popIndex = popLayout.pages.length - 1; render(); log.record('review-latest'); };
+  el('mode-toggle').onclick = () => { mode = mode === 'roll' ? 'pop' : mode === 'pop' ? 'marquee' : 'roll'; data.settings.mode = mode; persist(); follow = true; rollLeftBottom = false; rollProgrammaticTop = null; if (mode === 'pop') popIndex = Math.max(0, popLayout.pages.length - 1); render(); log.record('mode-change', { mode }); };
+  el('back-latest').onclick = () => { follow = true; rollLeftBottom = false; rollProgrammaticTop = null; if (mode === 'pop') popIndex = popLayout.pages.length - 1; render(); log.record('review-latest'); };
   el('marquee-view').addEventListener('scroll', () => {
     const view = el('marquee-view'), atLatest = view.scrollWidth - view.scrollLeft - view.clientWidth < 24;
     if (follow && !atLatest) { follow = false; log.record('review-enter'); }
@@ -340,20 +343,20 @@
   el('marquee-view').addEventListener('pointerup', () => { marqueePointer = null; }, { passive: true });
   el('marquee-view').addEventListener('pointercancel', () => { marqueePointer = null; }, { passive: true });
   let rollTouchY = null;
-  function enterRollReview() { if (!follow) return; follow = false; renderRoll(); const area = el('roll-view'); rollProgrammaticTop = Math.max(0, area.scrollHeight - area.clientHeight); area.scrollTop = rollProgrammaticTop; el('back-latest').hidden = false; log.record('review-enter'); }
+  function enterRollReview() { if (!follow) return; follow = false; rollLeftBottom = false; renderRoll(); const area = el('roll-view'); rollProgrammaticTop = Math.max(0, area.scrollHeight - area.clientHeight); area.scrollTop = rollProgrammaticTop; el('back-latest').hidden = false; log.record('review-enter'); }
   el('roll-view').addEventListener('wheel', e => { if (follow && e.deltaY < 0) enterRollReview(); });
   el('roll-view').addEventListener('touchstart', e => { rollTouchY = e.touches[0]?.clientY ?? null; }, { passive: true });
   el('roll-view').addEventListener('touchend', e => {
     const y = e.changedTouches[0]?.clientY;
     if (rollTouchY !== null && y !== undefined) {
       if (follow && y > rollTouchY + 12) enterRollReview();
-      else if (!follow && y < rollTouchY - 12 && el('roll-view').scrollHeight - el('roll-view').scrollTop - el('roll-view').clientHeight < 30) el('back-latest').click();
+      else if (!follow && rollLeftBottom && y < rollTouchY - 12 && el('roll-view').scrollHeight - el('roll-view').scrollTop - el('roll-view').clientHeight < 30) el('back-latest').click();
     }
     rollTouchY = null;
   }, { passive: true });
   el('roll-view').onscroll = e => {
     if (rollProgrammaticTop !== null) { const programmatic = Math.abs(e.target.scrollTop - rollProgrammaticTop) < 1; rollProgrammaticTop = null; if (programmatic) return; }
-    if (!follow) { const bottom = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 30; if (bottom) { follow = true; renderRoll(); } }
+    if (!follow) { const distance = Math.max(0, e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight); if (distance >= 30) rollLeftBottom = true; else if (rollLeftBottom) { follow = true; rollLeftBottom = false; renderRoll(); } }
     el('back-latest').hidden = follow;
   };
   el('pop-prev').onclick = () => { if (popIndex > 0) { if (follow) { follow = false; log.record('review-enter'); } popIndex--; renderPop(); } };
@@ -364,7 +367,7 @@
     if (event.clientX < rect.left + rect.width / 2) el('pop-prev').click(); else el('pop-next').click();
   });
   el('more-toggle').onclick = () => { el('more-panel').hidden = !el('more-panel').hidden; resetIdle(); };
-  el('conversation').addEventListener('pointerdown', () => { resetIdle(); if (!document.fullscreenElement && !presentationDismissed) requestPresentation(); }, { passive: true });
+  el('conversation').addEventListener('pointerdown', event => { if (event.target?.id === 'idle-dimmer') { event.preventDefault(); resetIdle(); return; } resetIdle(); }, { passive: false });
   el('conversation').addEventListener('wheel', resetIdle, { passive: true });
   el('close-more').onclick = () => { el('more-panel').hidden = true; };
   el('conversation-theme').onchange = el('theme').onchange = e => { data.settings.theme = e.target.value; persist(); setTheme(); log.record('theme-change', { theme: data.settings.theme }); };
@@ -376,20 +379,27 @@
   el('test-fast-mode').checked = data.settings.testFastMode;
   el('test-fast-mode').onchange = e => { data.settings.testFastMode = e.target.checked; persist(); resetIdle(); };
   el('layout-diagnostic').onclick = async () => {
-    const box = el('home').getBoundingClientRect(), safe = getComputedStyle(el('safe-area-probe'));
-    const report = JSON.stringify({ version, viewportHeight: globalThis.visualViewport?.height ?? globalThis.innerHeight, innerHeight: globalThis.innerHeight, scrollY: globalThis.scrollY, safeArea: { top: safe.paddingTop, right: safe.paddingRight, bottom: safe.paddingBottom, left: safe.paddingLeft }, home: { top: box.top, right: box.right, bottom: box.bottom, left: box.left, width: box.width, height: box.height } }, null, 2);
+    const box = el('home').getBoundingClientRect(), safe = getComputedStyle(el('safe-area-probe')), root = document.scrollingElement;
+    const elements = Object.fromEntries(['home-head','home-start','home-actions','app-version'].map(id => { const r = el(id).getBoundingClientRect(); return [id, { top: r.top, right: r.right, bottom: r.bottom, left: r.left, width: r.width, height: r.height }]; }));
+    const report = JSON.stringify({ version, online: navigator.onLine, viewportHeight: globalThis.visualViewport?.height ?? globalThis.innerHeight, innerHeight: globalThis.innerHeight, scrollY: globalThis.scrollY, document: { scrollHeight: root?.scrollHeight ?? 0, clientHeight: root?.clientHeight ?? 0 }, safeArea: { top: safe.paddingTop, right: safe.paddingRight, bottom: safe.paddingBottom, left: safe.paddingLeft }, home: { top: box.top, right: box.right, bottom: box.bottom, left: box.left, width: box.width, height: box.height }, elements }, null, 2);
     const output = el('diagnostic-output'); output.value = report; output.hidden = false;
     try { await navigator.clipboard.writeText(report); el('settings-notice').textContent = '畫面量測已複製。'; } catch { el('settings-notice').textContent = '請複製下方量測內容。'; }
   };
   el('swap-rail').onclick = () => { data.settings.railSide = data.settings.railSide === 'right' ? 'left' : 'right'; persist(); render(); log.record('rail-change', { railSide: data.settings.railSide }); };
   el('orientation-toggle').onclick = () => { data.settings.orientation = data.settings.orientation === 'landscape' ? 'portrait' : 'landscape'; persist(); el('orientation-toggle').textContent = data.settings.orientation === 'landscape' ? '切換至直屏' : '切換至橫屏'; requestPresentation(true); };
   el('restore-presentation').onclick = () => { presentationDismissed = false; requestPresentation(true); };
+  el('idle-dimmer').onclick = event => { event.preventDefault(); resetIdle(); };
+  document.addEventListener('fullscreenchange', () => {
+    const active = !el('conversation').hidden;
+    if (!active || document.fullscreenElement) el('restore-presentation').hidden = true;
+    else { presentationDismissed = true; el('restore-presentation').textContent = `點一下恢復${data.settings.orientation === 'landscape' ? '橫屏' : '直屏'}`; el('restore-presentation').hidden = false; }
+  });
   el('flip-reading').onclick = () => { rotated = !rotated; el('reader').classList.toggle('rotate-reading', rotated); log.record('rotate'); };
   el('export-log').onclick = () => { const blob = new Blob([JSON.stringify(log.snapshot(), null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `ting-display-log-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
   el('end-dialog-open').onclick = () => el('end-dialog').showModal(); el('keep-dialog').onclick = () => el('end-dialog').close();
-  el('confirm-end').onclick = () => { voice.stop('end'); micIntent = false; pauseReason = null; conversation.clear(); insertReturn = null; el('end-dialog').close(); el('insert-cover').hidden = true; el('more-panel').hidden = true; setConversationNotice(''); for (const id of ['typing-dialog','phrases-dialog','editor']) if (el(id).open) el(id).close(); el('conversation').hidden = true; el('home').hidden = false; el('resume-conversation').hidden = true; log.record('conversation-end'); if (history.state?.conversation) history.back(); try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} releaseWakeLock(); resetIdle(); };
+  el('confirm-end').onclick = () => { voice.stop('end'); micIntent = false; pauseReason = null; conversation.clear(); insertReturn = null; el('end-dialog').close(); el('insert-cover').hidden = true; el('more-panel').hidden = true; setConversationNotice(''); for (const id of ['typing-dialog','phrases-dialog','editor']) if (el(id).open) el(id).close(); el('conversation').hidden = true; el('home').hidden = false; el('resume-conversation').hidden = true; presentationDismissed = false; follow = true; rollLeftBottom = false; rollProgrammaticTop = null; el('restore-presentation').hidden = true; log.record('conversation-end'); if (history.state?.conversation) history.back(); try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} releaseWakeLock(); resetIdle(); };
   el('idle-continue').onclick = () => { el('idle-cover').hidden = true; log.record('idle-resume'); resetIdle(); };
-  el('idle-new').onclick = () => { conversation.clear(); el('idle-cover').hidden = true; micIntent = false; render(); resetIdle(); };
+  el('idle-new').onclick = () => { conversation.clear(); follow = true; rollLeftBottom = false; el('idle-cover').hidden = true; micIntent = false; render(); resetIdle(); };
   el('check-update').onclick = async () => { const note = el('settings-notice'); if (!activeRegistration) { note.textContent = '目前無法檢查更新。'; return; } try { await activeRegistration.update(); note.textContent = '檢查完成。'; } catch { note.textContent = '檢查更新失敗。'; } };
   el('update-app').onclick = () => { if (conversation.segments.length) { log.record('app-update-blocked'); const message = '這段對話尚未結束，更新會清除內容。請先繼續或結束對話。'; if (el('conversation').hidden) el('home-notice').textContent = message; else setConversationNotice(message, 6000); return; } if (waitingWorker) { updateRequested = true; waitingWorker.postMessage({ type: 'ACTIVATE_UPDATE' }); } else location.reload(); };
   window.addEventListener('offline', () => { if (micIntent) { pauseReason = 'offline'; if (voice.wanted) voice.stop('offline'); } el('home-notice').textContent = '目前離線，請改用打字。'; });
