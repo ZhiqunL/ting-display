@@ -431,7 +431,7 @@
   el('flip-reading').onclick = () => { rotated = !rotated; el('reader').classList.toggle('rotate-reading', rotated); log.record('rotate'); };
   el('export-log').onclick = () => { const blob = new Blob([JSON.stringify(log.snapshot(), null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `ting-display-log-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
   el('end-dialog-open').onclick = () => el('end-dialog').showModal(); el('keep-dialog').onclick = () => el('end-dialog').close();
-  el('confirm-end').onclick = () => { voice.stop('end'); micIntent = false; pauseReason = null; conversation.clear(); insertReturn = null; el('end-dialog').close(); el('insert-cover').hidden = true; el('more-panel').hidden = true; setConversationNotice(''); for (const id of ['typing-dialog','phrases-dialog','editor']) if (el(id).open) el(id).close(); el('conversation').hidden = true; el('home').hidden = false; el('resume-conversation').hidden = true; presentationDismissed = false; follow = true; rollLeftBottom = false; rollProgrammaticTop = null; el('restore-presentation').hidden = true; log.record('conversation-end'); if (history.state?.conversation) history.back(); try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} releaseWakeLock(); resetIdle(); };
+  el('confirm-end').onclick = () => { voice.stop('end'); micIntent = false; pauseReason = null; conversation.clear(); insertReturn = null; el('end-dialog').close(); el('insert-cover').hidden = true; el('more-panel').hidden = true; setConversationNotice(''); for (const id of ['typing-dialog','phrases-dialog','editor']) if (el(id).open) el(id).close(); el('conversation').hidden = true; el('home').hidden = false; el('resume-conversation').hidden = true; presentationDismissed = false; follow = true; rollLeftBottom = false; rollProgrammaticTop = null; el('restore-presentation').hidden = true; log.record('conversation-end'); if (history.state?.conversation) history.back(); try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} if (data.settings.idleMinutes !== 0) releaseWakeLock(); resetIdle(); };
   function closeIdleCover() { idleCloseAllowed = true; el('idle-cover').close(); }
   el('idle-continue').onclick = () => {
     closeIdleCover(); idleExpired = false; idleAt = now(); pauseReason = null;
@@ -468,7 +468,7 @@
     el('conversation').hidden = true; el('home').hidden = false;
     setConversationNotice('');
     if (conversation.segments.length) el('resume-conversation').hidden = false;
-    try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} releaseWakeLock();
+    try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} if (data.settings.idleMinutes !== 0) releaseWakeLock();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && micIntent && pauseReason !== 'insert' && pauseReason !== 'dictation') { pauseReason = 'background'; if (voice.wanted) voice.stop('background'); }

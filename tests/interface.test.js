@@ -134,5 +134,18 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   get('idle-continue').click();
   assert.equal(get('idle-cover').open, false);
   assert.equal(get('listening-label').textContent, '關閉', 'continuing leaves listening paused');
+  await Promise.resolve(); await Promise.resolve();
+  get('idle-minutes').value = '0'; get('idle-minutes').onchange({ target: { value: '0' } });
+  await Promise.resolve(); await Promise.resolve();
+  const keepAwakeLock = locks.find(lock => !lock.released);
+  assert.ok(keepAwakeLock, 'Keep Awake holds a Wake Lock after continuing');
+  get('end-dialog-open').click(); get('confirm-end').click();
+  assert.equal(get('conversation').hidden, true, 'ending the conversation returns home');
+  assert.equal(keepAwakeLock.released, false, 'ending a conversation keeps the Keep Awake lock');
+  get('start-voice').click(); await Promise.resolve(); await Promise.resolve();
+  globalThis.document.fullscreenElement = null;
+  windowEvents.popstate?.();
+  assert.equal(get('conversation').hidden, true, 'browser back returns home');
+  assert.equal(keepAwakeLock.released, false, 'browser back keeps the Keep Awake lock');
   Date.now = realNow;
 });
