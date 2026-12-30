@@ -27,7 +27,7 @@ test('裝置設定搬移保留舊選項與常用句，後續修改照常保存',
   const map = new Map([[STORAGE_KEY, JSON.stringify(old)]]);
   const storage = { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) };
   const first = loadData(storage);
-  assert.deepEqual(first.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 3, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
+  assert.deepEqual(first.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
   assert.deepEqual(first.phrases, ['保留句']);
   first.settings.speed = 3; saveData(storage, first);
   assert.equal(loadData(storage).settings.speed, 3);
@@ -114,8 +114,13 @@ test('舊設定遷移保留常用句並寫回新格式', () => {
   assert.deepEqual(JSON.parse(map.get(STORAGE_KEY)), migrated);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 50, speed: 20 } }).settings.size, 10);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 150, speed: 200 } }).settings.speed, 3);
-  assert.deepEqual(defaultData().settings, { mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
+  assert.deepEqual(defaultData().settings, { mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
   assert.throws(() => validateData({ ...migrated, settings: { ...migrated.settings, speed: 2.3 } }));
+});
+test('閒置逾時設定 revision 7 遷移舊值與限制合法值', () => {
+  const base = defaultData();
+  const withIdle = minutes => validateData({ ...base, settings: { ...base.settings, idleMinutes: minutes } }).settings.idleMinutes;
+  assert.deepEqual([0, 1, 3, 5, 15, 30, 8, null].map(withIdle), [0, 5, 5, 5, 15, 30, 15, 15]);
 });
 test('可用寬含安全邊距，直向特大每行四字並平衡換行', () => {
   const m = layoutMetrics(400, 800, 4);

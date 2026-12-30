@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 test('新版介面以對話句段驅動模式切換與文字插播', async () => {
+  let fakeNow = 1_800_000_000_000;
+  const realNow = Date.now; Date.now = () => fakeNow;
   class Element {
     constructor() { this.value = ''; this.textContent = ''; this.hidden = false; this.children = []; this.style = {}; this.dataset = {}; this.listeners = {}; this.scrollHeight = 0; this.scrollTop = 0; this.clientHeight = 400; this.clientWidth = 800; const classes = new Set(); this.classList = { toggle(name, force) { if (force === undefined ? !classes.has(name) : force) classes.add(name); else classes.delete(name); }, add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, contains(name) { return classes.has(name); } }; }
     addEventListener(name, fn) { this.listeners[name] = fn; }
@@ -24,7 +26,8 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   globalThis.SpeechRecognition = class { constructor() { globalThis.lastRecognition = this; } start() { this.onstart?.(); } abort() { this.aborted = true; } };
   const values = new Map([['ting-display-v1', JSON.stringify({ version: 4, settingsRevision: 3, phrases: ['示例句'], settings: { mode: 'pop', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right', visibleLines: 3 } })]]);
   globalThis.localStorage = { getItem(key) { return values.get(key) ?? null; }, setItem(key, value) { values.set(key, value); } };
-  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+  const locks = []; let wakeRequests = 0;
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false, wakeLock: { async request() { wakeRequests++; const lock = { released: false, addEventListener() {}, async release() { this.released = true; } }; locks.push(lock); return lock; } } }, configurable: true });
   globalThis.location = { protocol: 'file:', hostname: '' };
   globalThis.fetch = async () => ({ type: 'opaque', ok: false });
   globalThis.history = { state: null, pushState(s) { this.state = s; }, back() {} };
@@ -86,16 +89,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   get('open-typing').click(); get('message').value = '測試插播文字'; get('message').oninput(); get('show').click();
   assert.equal(get('insert-text').textContent, '測試插播文字');
   assert.equal(get('insert-cover').hidden, false);
-  const dimTimer = [...timers].reverse().find(timer => timer.delay === 180000);
-  assert.ok(dimTimer, 'insert pause should schedule idle dim'); dimTimer.fn();
-  assert.equal(get('idle-dimmer').hidden, false);
-  get('conversation').listeners.pointerdown({ target: get('idle-dimmer'), preventDefault() {} });
-  assert.equal(get('idle-dimmer').hidden, false, 'pointerdown must leave the overlay in place until click');
-  const insertReturnBeforeDimClick = get('insert-return').onclick;
-  get('idle-dimmer').click();
-  assert.equal(get('insert-return').onclick, insertReturnBeforeDimClick);
-  assert.equal(get('idle-dimmer').hidden, true, 'first tap clears only the dim overlay');
-  assert.equal(get('insert-cover').hidden, false, 'first tap must not activate controls under the overlay');
+  assert.ok(timers.some(timer => timer.delay === 300000), 'legacy 3 minute preference migrates to a 5 minute timeout');
   get('insert-return').click();
   assert.equal(get('insert-cover').hidden, true);
   get('mode-toggle').click(); assert.equal(get('mode-label').textContent, '跑馬');
@@ -110,10 +104,10 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   get('mic-toggle').click(); assert.equal(get('insert-cover').hidden, true);
   assert.equal(get('listening-label').textContent, '聆聽中');
   const beforeOffline = globalThis.lastRecognition;
-  const dimCountBeforeOffline = timers.filter(timer => timer.delay === 180000).length;
+  const idleCountBeforeOffline = timers.filter(timer => timer.delay === 300000).length;
   globalThis.navigator.onLine = false; windowEvents.offline();
   assert.equal(get('listening-label').textContent, '離線等待中');
-  assert.equal(timers.filter(timer => timer.delay === 180000).length, dimCountBeforeOffline, 'offline waiting does not schedule dim');
+  assert.equal(timers.filter(timer => timer.delay === 300000).length, idleCountBeforeOffline, 'offline listening keeps the already armed global timeout');
   get('mic-toggle').click(); get('mic-toggle').click();
   assert.equal(globalThis.lastRecognition, beforeOffline);
   assert.equal(get('listening-label').textContent, '離線等待中');
@@ -125,12 +119,20 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   assert.equal(activity.filter(row => row.event === 'review-enter').length, 3, 'roll and pop review entries log once each');
   globalThis.lastRecognition.onerror({ error: 'not-allowed' });
   assert.equal(get('listening-label').textContent, '關閉');
-  const fatalErrorDim = [...timers].reverse().find(timer => timer.delay === 180000);
-  assert.ok(fatalErrorDim, 'fatal speech error schedules the idle timer');
-  fatalErrorDim.fn(); assert.equal(get('idle-dimmer').hidden, false, 'fatal speech error can still dim while idle');
-  const pageBeforeDimClick = get('pop-page-number').textContent;
-  get('conversation').listeners.pointerdown({ target: get('idle-dimmer'), preventDefault() {} });
-  assert.equal(get('idle-dimmer').hidden, false, 'fullscreen-mode pointerdown also waits for click');
-  get('idle-dimmer').click();
-  assert.equal(get('pop-page-number').textContent, pageBeforeDimClick, 'first tap does not trigger pop page controls');
+  await Promise.resolve(); await Promise.resolve();
+  const requestCount = wakeRequests;
+  documentEvents.visibilitychange?.(); await Promise.resolve(); await Promise.resolve();
+  assert.equal(wakeRequests, requestCount, 'visibility changes do not create duplicate Wake Locks');
+  const expiry = [...timers].reverse().find(timer => timer.delay === 300000);
+  assert.ok(expiry, 'fatal speech error keeps the global idle timeout armed');
+  fakeNow += 300000; expiry.fn();
+  assert.equal(get('idle-cover').open, true, 'idle expiry opens the top-layer cover');
+  assert.equal(get('idle-new').hidden, false, 'an existing conversation offers a new conversation action');
+  assert.ok(locks.at(-1)?.released, 'idle expiry releases the held Wake Lock');
+  documentEvents.keydown?.({ key: 'Escape', preventDefault() { this.prevented = true; } });
+  assert.equal(get('idle-cover').open, true, 'Escape cannot dismiss the timeout cover');
+  get('idle-continue').click();
+  assert.equal(get('idle-cover').open, false);
+  assert.equal(get('listening-label').textContent, '關閉', 'continuing leaves listening paused');
+  Date.now = realNow;
 });

@@ -17,16 +17,16 @@
   try { storage = globalThis.localStorage; storage.getItem('ting-display-v1'); }
   catch { const memory = new Map(); storage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) }; }
   let data = loadData(storage), conversation = createConversation();
+  const now = () => Date.now();
   let log = globalThis.ActivityLogTools.createActivityLog({ storage, version });
   log.record('app-start', { online: navigator.onLine });
   let mode = data.settings.mode, micIntent = false, listening = false, follow = true, pauseReason = null, rollLeftBottom = false;
   let popLayout = { pages: [] }, popIndex = -1, popAnchor = null, popTimer = 0, popSignature = '';
-  let insertReturn = null, editing = -1, idleTimer = 0, hardIdleTimer = 0, idleAt = 0, rotated = false;
+  let insertReturn = null, editing = -1, idleTimer = 0, idleAt = now(), idleExpired = false, idleReturnHasConversation = false, idleCloseAllowed = false, rotated = false;
   let dictation = null, dictationRestore = false, dictationTarget = null, dictationButton = null, dictationHelp = null, dictationStart = 0, dictationEnd = 0, dictationBase = '', watchdogTimer = 0, interimSince = 0;
-  let marqueeFrame = 0, marqueeTime = 0, activeRegistration = null, waitingWorker = null, wakeLock = null;
+  let marqueeFrame = 0, marqueeTime = 0, activeRegistration = null, waitingWorker = null, wakeLock = null, wakeLockRequest = null;
   let noticeTimer = 0, networkProbeTimer = 0, rollProgrammaticTop = null, updateRequested = false, updateReloading = false, presentationDismissed = false;
   const fontPx = { 10: 32, 8: 40, 6: 50, 5: 64, 4: 80 };
-  const now = () => Date.now();
   const shouldListen = () => micIntent && pauseReason === null;
   async function probeNetwork() {
     if (navigator.onLine === false) return false;
@@ -76,7 +76,7 @@
       conversation.updateSpeech(id, finals, interim);
       for (const text of finals) log.record('speech-final', { length: Array.from(text).length, elapsedMs: finalElapsed });
       if (!interim && !finals.length) interimSince = 0;
-      armWatchdog(); resetIdle(); render();
+      armWatchdog(); if (finals.some(text => text.trim())) noteActivity(); render();
     },
     onSessionEnd({ sessionId, reason }) {
       clearTimeout(watchdogTimer); listening = false;
@@ -102,15 +102,40 @@
     const area = el('font-controls'); area.replaceChildren();
     FONT_LEVELS.forEach((size, i) => { const b = document.createElement('button'); b.textContent = ['最大','大','中','小','最小'][i]; b.setAttribute('aria-pressed', String(data.settings.size === size)); b.onclick = () => { data.settings.size = size; persist(); setFont(); render(); log.record('font-change', { size }); }; area.append(b); });
   }
+  function idleDelay() { return data.settings.idleMinutes === 0 ? 0 : data.settings.testFastMode ? 5000 : data.settings.idleMinutes * 60000; }
+  function idleCoverOpen() { return el('idle-cover').open === true; }
+  function stopIdleActivities() {
+    if (voice.wanted) voice.stop('idle-timeout');
+    micIntent = false; pauseReason = 'idle-timeout'; listening = false;
+    clearTimeout(networkProbeTimer); networkProbeTimer = 0; clearTimeout(watchdogTimer); watchdogTimer = 0;
+    stopDictation(false);
+  }
+  function expireIdle() {
+    if (idleExpired || data.settings.idleMinutes === 0) return false;
+    idleExpired = true; clearTimeout(idleTimer); idleTimer = 0;
+    idleReturnHasConversation = !el('conversation').hidden || conversation.segments.length > 0;
+    stopIdleActivities(); releaseWakeLock();
+    el('idle-continue').textContent = idleReturnHasConversation ? '接續對話' : '繼續使用';
+    el('idle-cover-message').textContent = idleReturnHasConversation ? '是否接續這段對話，或開新對話？' : '閒置逾時。您可以繼續使用 App。';
+    el('idle-new').hidden = !idleReturnHasConversation;
+    el('idle-cover').showModal(); log.record('idle-cover'); renderState();
+    return true;
+  }
+  function checkIdleExpiry() {
+    const delay = idleDelay();
+    if (!delay || idleExpired) return false;
+    if (now() - idleAt >= delay) return expireIdle();
+    resetIdle(); return false;
+  }
   function resetIdle() {
-    clearTimeout(idleTimer); clearTimeout(hardIdleTimer); idleAt = now();
-    el('reader').classList.remove('idle-dim'); el('idle-dimmer').hidden = true;
-    const idleEligible = !micIntent || pauseReason === 'insert';
-    if (idleEligible && !el('conversation').hidden) {
-      const dimDelay = data.settings.testFastMode ? 5000 : data.settings.idleMinutes * 60000;
-      if (dimDelay) idleTimer = setTimeout(() => { el('reader').classList.add('idle-dim'); el('idle-dimmer').hidden = false; log.record('idle-dim'); }, dimDelay);
-      hardIdleTimer = setTimeout(() => { el('idle-cover').hidden = false; log.record('idle-cover'); }, data.settings.testFastMode ? 10000 : 30 * 60000);
-    }
+    clearTimeout(idleTimer); idleTimer = 0;
+    const delay = idleDelay();
+    if (delay && !idleExpired) idleTimer = setTimeout(checkIdleExpiry, Math.max(0, delay - (now() - idleAt)));
+  }
+  function noteActivity() {
+    if (idleCoverOpen() || idleExpired) return;
+    if (checkIdleExpiry()) return;
+    idleAt = now(); resetIdle();
   }
   function setConversationNotice(message, duration = 3500) {
     clearTimeout(noticeTimer); el('conversation-notice').textContent = message;
@@ -225,15 +250,23 @@
     acquireWakeLock();
   }
   async function acquireWakeLock() {
-    if (el('conversation').hidden) return;
-    if (!navigator.wakeLock?.request) { el('conversation-notice').textContent = '此環境無法保持螢幕常亮。'; return; }
-    try {
-      const lock = await navigator.wakeLock.request('screen');
-      if (el('conversation').hidden) { await lock.release?.(); return; }
-      wakeLock = lock;
-      wakeLock.addEventListener?.('release', () => { wakeLock = null; });
-    } catch { el('conversation-notice').textContent = '此環境無法保持螢幕常亮。'; }
+    const needed = !idleExpired && !idleCoverOpen() && (data.settings.idleMinutes === 0 || !el('conversation').hidden);
+    if (!needed || wakeLock || wakeLockRequest) return;
+    if (!navigator.wakeLock?.request) { setWakeLockNotice('此環境無法保持螢幕常亮。'); return; }
+    const request = (async () => {
+      try {
+        const lock = await navigator.wakeLock.request('screen');
+        const stillNeeded = !idleExpired && !idleCoverOpen() && (data.settings.idleMinutes === 0 || !el('conversation').hidden);
+        if (!stillNeeded) { await lock.release?.(); return; }
+        wakeLock = lock;
+        lock.addEventListener?.('release', () => { if (wakeLock === lock) wakeLock = null; });
+        setWakeLockNotice('');
+      } catch { setWakeLockNotice('此環境無法保持螢幕常亮。'); }
+    })();
+    wakeLockRequest = request;
+    try { await request; } finally { if (wakeLockRequest === request) wakeLockRequest = null; }
   }
+  function setWakeLockNotice(message) { if (!el('conversation').hidden) el('conversation-notice').textContent = message; else el('home-notice').textContent = message; }
   function releaseWakeLock() {
     const lock = wakeLock; wakeLock = null;
     try { Promise.resolve(lock?.release?.()).catch(() => {}); } catch {}
@@ -367,15 +400,15 @@
     if (event.clientX < rect.left + rect.width / 2) el('pop-prev').click(); else el('pop-next').click();
   });
   el('more-toggle').onclick = () => { el('more-panel').hidden = !el('more-panel').hidden; resetIdle(); };
-  el('conversation').addEventListener('pointerdown', event => { if (event.target?.id === 'idle-dimmer') return; resetIdle(); }, { passive: true });
-  el('conversation').addEventListener('wheel', resetIdle, { passive: true });
+  el('conversation').addEventListener('pointerdown', () => noteActivity(), { passive: true });
+  el('conversation').addEventListener('wheel', () => noteActivity(), { passive: true });
   el('close-more').onclick = () => { el('more-panel').hidden = true; };
   el('conversation-theme').onchange = el('theme').onchange = e => { data.settings.theme = e.target.value; persist(); setTheme(); log.record('theme-change', { theme: data.settings.theme }); };
   el('conversation-speed').onchange = e => { data.settings.speed = Number(e.target.value); persist(); log.record('speed-change', { speed: data.settings.speed }); };
   el('size').onchange = e => { data.settings.size = Number(e.target.value); persist(); setFont(); render(); };
   el('visible-lines').onchange = e => { data.settings.visibleLines = Number(e.target.value); persist(); render(); };
   el('speed').onchange = e => { data.settings.speed = Number(e.target.value); el('conversation-speed').value = e.target.value; persist(); };
-  el('idle-minutes').onchange = e => { data.settings.idleMinutes = Number(e.target.value); persist(); resetIdle(); };
+  el('idle-minutes').onchange = e => { data.settings.idleMinutes = Number(e.target.value); idleAt = now(); idleExpired = false; persist(); resetIdle(); if (data.settings.idleMinutes === 0) acquireWakeLock(); else if (el('conversation').hidden) releaseWakeLock(); };
   el('test-fast-mode').checked = data.settings.testFastMode;
   el('test-fast-mode').onchange = e => { data.settings.testFastMode = e.target.checked; persist(); resetIdle(); };
   el('layout-diagnostic').onclick = async () => {
@@ -388,7 +421,8 @@
   el('swap-rail').onclick = () => { data.settings.railSide = data.settings.railSide === 'right' ? 'left' : 'right'; persist(); render(); log.record('rail-change', { railSide: data.settings.railSide }); };
   el('orientation-toggle').onclick = () => { data.settings.orientation = data.settings.orientation === 'landscape' ? 'portrait' : 'landscape'; persist(); el('orientation-toggle').textContent = data.settings.orientation === 'landscape' ? '切換至直屏' : '切換至橫屏'; requestPresentation(true); };
   el('restore-presentation').onclick = () => { presentationDismissed = false; requestPresentation(true); };
-  el('idle-dimmer').onclick = event => { event.preventDefault(); resetIdle(); };
+  el('idle-cover').addEventListener('cancel', event => event.preventDefault());
+  el('idle-cover').addEventListener('close', () => { if (idleCloseAllowed) idleCloseAllowed = false; else if (idleExpired) el('idle-cover').showModal(); });
   document.addEventListener('fullscreenchange', () => {
     const active = !el('conversation').hidden;
     if (!active || document.fullscreenElement) el('restore-presentation').hidden = true;
@@ -398,16 +432,32 @@
   el('export-log').onclick = () => { const blob = new Blob([JSON.stringify(log.snapshot(), null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `ting-display-log-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
   el('end-dialog-open').onclick = () => el('end-dialog').showModal(); el('keep-dialog').onclick = () => el('end-dialog').close();
   el('confirm-end').onclick = () => { voice.stop('end'); micIntent = false; pauseReason = null; conversation.clear(); insertReturn = null; el('end-dialog').close(); el('insert-cover').hidden = true; el('more-panel').hidden = true; setConversationNotice(''); for (const id of ['typing-dialog','phrases-dialog','editor']) if (el(id).open) el(id).close(); el('conversation').hidden = true; el('home').hidden = false; el('resume-conversation').hidden = true; presentationDismissed = false; follow = true; rollLeftBottom = false; rollProgrammaticTop = null; el('restore-presentation').hidden = true; log.record('conversation-end'); if (history.state?.conversation) history.back(); try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} releaseWakeLock(); resetIdle(); };
-  el('idle-continue').onclick = () => { el('idle-cover').hidden = true; log.record('idle-resume'); resetIdle(); };
-  el('idle-new').onclick = () => { conversation.clear(); follow = true; rollLeftBottom = false; el('idle-cover').hidden = true; micIntent = false; render(); resetIdle(); };
+  function closeIdleCover() { idleCloseAllowed = true; el('idle-cover').close(); }
+  el('idle-continue').onclick = () => {
+    closeIdleCover(); idleExpired = false; idleAt = now(); pauseReason = null;
+    if (!idleReturnHasConversation) { resetIdle(); acquireWakeLock(); return; }
+    micIntent = false; render(); log.record('idle-resume'); resetIdle();
+    if (!el('conversation').hidden) { if (!presentationDismissed) requestPresentation(); else acquireWakeLock(); }
+    else acquireWakeLock();
+  };
+  el('idle-new').onclick = () => {
+    closeIdleCover(); idleExpired = false; idleAt = now();
+    conversation.clear(); follow = true; rollLeftBottom = false; insertReturn = null; micIntent = false; pauseReason = null;
+    for (const id of ['settings', 'typing-dialog', 'phrases-dialog', 'editor', 'end-dialog']) if (el(id).open) el(id).close();
+    el('more-panel').hidden = true; el('insert-cover').hidden = true; el('conversation').hidden = true; el('home').hidden = false; el('resume-conversation').hidden = true;
+    presentationDismissed = false; el('restore-presentation').hidden = true;
+    try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {}
+    releaseWakeLock(); log.record('conversation-end'); render(); resetIdle();
+  };
   el('check-update').onclick = async () => { const note = el('settings-notice'); if (!activeRegistration) { note.textContent = '目前無法檢查更新。'; return; } try { await activeRegistration.update(); note.textContent = '檢查完成。'; } catch { note.textContent = '檢查更新失敗。'; } };
   el('update-app').onclick = () => { if (conversation.segments.length) { log.record('app-update-blocked'); const message = '這段對話尚未結束，更新會清除內容。請先繼續或結束對話。'; if (el('conversation').hidden) el('home-notice').textContent = message; else setConversationNotice(message, 6000); return; } if (waitingWorker) { updateRequested = true; waitingWorker.postMessage({ type: 'ACTIVATE_UPDATE' }); } else location.reload(); };
   window.addEventListener('offline', () => { if (micIntent) { pauseReason = 'offline'; if (voice.wanted) voice.stop('offline'); } el('home-notice').textContent = '目前離線，請改用打字。'; });
   window.addEventListener('online', () => { el('home-notice').textContent = ''; if (pauseReason === 'offline') waitForNetwork(); });
   window.addEventListener('pagehide', () => { if (micIntent) { pauseReason = 'background'; if (voice.wanted) voice.stop('background'); } });
-  window.addEventListener('pageshow', () => { if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); });
+  window.addEventListener('pageshow', () => { if (checkIdleExpiry()) return; if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); else acquireWakeLock(); });
   window.addEventListener('resize', () => { render(); });
   window.addEventListener('popstate', () => {
+    if (idleCoverOpen()) { history.pushState(history.state || {}, ''); return; }
     if (el('conversation').hidden) return;
     const dialog = ['end-dialog', 'editor', 'phrases-dialog', 'typing-dialog'].map(el).find(node => node.open);
     if (!el('more-panel').hidden || dialog) {
@@ -422,13 +472,17 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && micIntent && pauseReason !== 'insert' && pauseReason !== 'dictation') { pauseReason = 'background'; if (voice.wanted) voice.stop('background'); }
-    else if (!document.hidden) { acquireWakeLock(); if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); }
+    else if (!document.hidden) { if (checkIdleExpiry()) return; acquireWakeLock(); if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (el('more-panel').hidden === false) el('more-panel').hidden = true; resetIdle(); } if (mode === 'pop' && e.key === 'ArrowLeft') el('pop-prev').click(); if (mode === 'pop' && e.key === 'ArrowRight') el('pop-next').click(); });
+  document.addEventListener('pointerdown', () => noteActivity(), { capture: true, passive: true });
+  document.addEventListener('touchstart', () => noteActivity(), { capture: true, passive: true });
+  document.addEventListener('wheel', () => noteActivity(), { capture: true, passive: true });
+  document.addEventListener('input', () => noteActivity(), { capture: true });
+  document.addEventListener('keydown', e => { if (idleCoverOpen()) { if (e.key === 'Escape') e.preventDefault(); return; } noteActivity(); if (e.key === 'Escape') { if (el('more-panel').hidden === false) el('more-panel').hidden = true; } if (mode === 'pop' && e.key === 'ArrowLeft') el('pop-prev').click(); if (mode === 'pop' && e.key === 'ArrowRight') el('pop-next').click(); });
   el('app-version').textContent = '版本 ' + version; el('settings-version').textContent = '版本 ' + version;
   el('theme').value = data.settings.theme; el('speed').value = String(data.settings.speed); el('conversation-speed').value = String(data.settings.speed); el('idle-minutes').value = String(data.settings.idleMinutes); el('visible-lines').value = String(data.settings.visibleLines); el('orientation-toggle').textContent = data.settings.orientation === 'landscape' ? '切換至直屏' : '切換至橫屏';
-  setTheme(); setFont(); renderState(); resetIdle();
   if (navigator.onLine === false) el('home-notice').textContent = '目前離線，請改用打字。';
+  setTheme(); setFont(); renderState(); resetIdle(); if (data.settings.idleMinutes === 0) acquireWakeLock();
   navigator.serviceWorker?.addEventListener('controllerchange', () => { if (updateRequested && !updateReloading) { updateReloading = true; location.reload(); } });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname))) navigator.serviceWorker.register('./sw.js').then(reg => { activeRegistration = reg; waitingWorker = reg.waiting; el('update-app').hidden = !waitingWorker; reg.addEventListener('updatefound', () => { const worker = reg.installing; worker?.addEventListener('statechange', () => { if (worker.state === 'installed' && navigator.serviceWorker.controller) { waitingWorker = worker; el('update-app').hidden = false; } }); }); }).catch(() => {});
 })();

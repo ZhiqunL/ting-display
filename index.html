@@ -70,10 +70,10 @@
       <label>跑馬燈速度
         <select id="speed"><option value="1">慢</option><option value="2">較慢</option><option value="3">正常</option><option value="4">較快</option><option value="5">快</option></select>
       </label>
-      <label>閒置降亮
-        <select id="idle-minutes"><option value="1">1 分鐘</option><option value="3">3 分鐘</option><option value="5">5 分鐘</option><option value="0">常亮</option></select>
+      <label>閒置逾時
+        <select id="idle-minutes"><option value="5">5 分鐘</option><option value="15">15 分鐘</option><option value="30">30 分鐘</option><option value="0">保持喚醒</option></select>
       </label>
-      <details class="advanced-settings"><summary>測試工具</summary><label class="checkbox-label"><input id="test-fast-mode" type="checkbox">加速閒置降亮與遮蔽</label></details>
+      <details class="advanced-settings"><summary>測試工具</summary><label class="checkbox-label"><input id="test-fast-mode" type="checkbox">加速閒置逾時</label></details>
       <details class="advanced-settings"><summary>版面診斷</summary><button id="layout-diagnostic">複製畫面量測</button><textarea id="diagnostic-output" rows="5" readonly hidden></textarea></details>
       <div class="settings-footer"><span id="settings-version"></span><button id="check-update">檢查更新</button></div>
     </div>
@@ -101,12 +101,6 @@
           <div id="insert-text" class="insert-text"></div>
           <div class="insert-actions"><button id="insert-add-phrase">＋ 新增至常用句</button><button id="insert-return" class="primary">繼續聆聽</button></div>
         </section>
-        <section id="idle-cover" class="idle-cover" hidden aria-label="閒置對話">
-          <h2>這段對話已閒置一段時間</h2>
-          <p>對話內容只在記憶體中保存。</p>
-          <div class="dialog-actions"><button id="idle-continue" class="primary">接續對話</button><button id="idle-new" class="danger">開新對話</button></div>
-        </section>
-        <button id="idle-dimmer" class="idle-dimmer" type="button" hidden aria-label="解除畫面降亮"></button>
       </section>
       <nav id="control-rail" class="control-rail" aria-label="常駐對話控制">
         <button id="mic-toggle" class="rail-button"><span aria-hidden="true">🎙</span><span id="mic-label">開始聆聽</span></button>
@@ -136,6 +130,12 @@
       <div class="dialog-actions"><button id="keep-dialog" class="primary">繼續對話</button><button id="confirm-end" class="danger">結束並清除</button></div>
     </dialog>
   </main>
+
+  <dialog id="idle-cover" class="idle-cover" aria-label="閒置逾時">
+    <h2>閒置逾時</h2>
+    <p id="idle-cover-message">是否接續這段對話，或開新對話？</p>
+    <div class="dialog-actions"><button id="idle-continue" class="primary">接續對話</button><button id="idle-new" class="danger">開新對話</button></div>
+  </dialog>
 
   <script defer src="./version.js"></script>
   <script defer src="./core.js"></script>

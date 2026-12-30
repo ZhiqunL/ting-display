@@ -3,30 +3,21 @@ import assert from 'node:assert/strict';
 import '../display-tools.js';
 import '../speech.js';
 import '../core.js';
-const { idleStage, stagePoint, isDrag } = globalThis.DisplayTools;
+const { stagePoint, isDrag } = globalThis.DisplayTools;
 const { SpeechStream, createSpeechController } = globalThis.SpeechTools;
 const { loadData, saveData, STORAGE_KEY } = globalThis.DisplayCore;
 
-test('閒置依設定分鐘降亮並釋放大字亮屏鎖', () => {
-  for (const minutes of [1, 3, 5]) {
-    assert.equal(idleStage(minutes * 60000 - 1, 'large', minutes), 'bright');
-    assert.equal(idleStage(minutes * 60000, 'large', minutes), 'dim');
-    assert.equal(idleStage(minutes * 60000 + 120000, 'large', minutes), 'release');
-    assert.equal(idleStage(900000, 'marquee', minutes), 'dim');
-  }
-  assert.equal(idleStage(900000, 'large', 0), 'bright');
-});
 test('旋轉座標與拖曳門檻', () => {
   assert.deepEqual(stagePoint({ clientX: 100, clientY: 250 }, { right: 400, top: 0 }, true), { x: 250, y: 300 });
   assert.equal(isDrag({ x: 0, y: 0 }, { x: 7, y: 0 }), false);
   assert.equal(isDrag({ x: 0, y: 0 }, { x: 8, y: 0 }), true);
 });
-test('舊設定遷移並保存降亮與直排選項', () => {
+test('舊設定遷移並保存閒置逾時與直排選項', () => {
   const values = new Map([[STORAGE_KEY, JSON.stringify({ version: 3, settingsRevision: 1,
     phrases: ['保留'], settings: { mode: 'large', size: 4, speed: 3.5, theme: 'light', idleDim: false } })]]);
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   const data = loadData(storage);
-  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 0, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
+  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
   data.settings.idleMinutes = 5; data.settings.railSide = 'left'; saveData(storage, data);
   assert.deepEqual(loadData(storage), data);
 });

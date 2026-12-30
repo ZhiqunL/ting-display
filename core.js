@@ -17,8 +17,8 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
 const SPEED_LEVELS = Object.freeze([1, 2, 3, 4, 5]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
-const SETTINGS_REVISION = 6;
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
+const SETTINGS_REVISION = 7;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
   return { version: 4, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
@@ -66,7 +66,8 @@ function validateData(data) {
     ? FONT_LEVELS.reduce((best, n) => Math.abs(n - 600 / s.size) < Math.abs(best - 600 / s.size) ? n : best)
     : s.size;
   const speed = data.version === 1 ? Math.max(1, Math.min(5, Math.round(s.speed / 62 * 2) / 2)) : s.speed;
-  const idleMinutes = [0, 1, 3, 5].includes(s.idleMinutes) ? s.idleMinutes : s.idleDim === false ? 0 : 3;
+  const idleMinutes = [0, 5, 15, 30].includes(s.idleMinutes) ? s.idleMinutes
+    : [1, 3].includes(s.idleMinutes) ? 5 : 15;
   return { version: 4, settingsRevision: SETTINGS_REVISION, phrases: [...data.phrases], settings: {
     mode: data.version === 4 ? s.mode : s.mode === 'marquee' ? 'marquee' : 'roll',
     size, speed: Math.round(speed), theme: s.theme, idleMinutes,
