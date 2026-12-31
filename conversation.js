@@ -9,7 +9,7 @@
 
   function createConversation({ maxChars = MAX_HISTORY_CHARS, clock = () => Date.now() } = {}) {
     const segments = [];
-    let nextId = 1, activeSession = null, draftId = null, trimmed = false;
+    let nextId = 1, activeSession = null, draftId = null, trimmed = false, lastSequence = -1;
     const find = id => segments.find(item => item.id === id);
     const countChars = () => segments.reduce((sum, item) =>
       sum + (item.type === 'segment' ? Array.from(item.text).length : 0), 0);
@@ -51,11 +51,16 @@
         if (sessionId === null || sessionId === undefined) return false;
         if (activeSession !== null && activeSession !== sessionId) this.endSession(activeSession, { time });
         activeSession = sessionId;
+        lastSequence = -1;
         return true;
       },
 
-      updateSpeech(sessionId, finals = [], interim = '', time = clock()) {
+      updateSpeech(sessionId, finals = [], interim = '', time = clock(), sequence = null) {
         if (sessionId !== activeSession) return false;
+        if (sequence !== null) {
+          if (!Number.isSafeInteger(sequence) || sequence <= lastSequence) return false;
+          lastSequence = sequence;
+        }
         for (const raw of finals) {
           const text = String(raw ?? '').trim();
           if (!text) continue;
@@ -85,6 +90,7 @@
         if (sessionId !== activeSession) return false;
         freezeDraft(sessionId);
         activeSession = null;
+        lastSequence = -1;
         return reason;
       },
 
@@ -123,7 +129,7 @@
       },
 
       clear() {
-        segments.length = 0; nextId = 1; activeSession = null; draftId = null; trimmed = false;
+        segments.length = 0; nextId = 1; activeSession = null; draftId = null; trimmed = false; lastSequence = -1;
       }
     };
   }

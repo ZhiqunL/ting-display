@@ -17,8 +17,8 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
 const SPEED_LEVELS = Object.freeze([1, 2, 3, 4, 5]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 10, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
-const SETTINGS_REVISION = 7;
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 6, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape', engine: 'tinyasr' });
+const SETTINGS_REVISION = 8;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
   return { version: 4, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };
@@ -74,13 +74,23 @@ function validateData(data) {
     railSide: s.railSide === 'left' ? 'left' : 'right',
     visibleLines: [2, 3, 4].includes(s.visibleLines) ? s.visibleLines : 3,
     testFastMode: s.testFastMode === true,
-    orientation: s.orientation === 'portrait' ? 'portrait' : 'landscape'
+    orientation: s.orientation === 'portrait' ? 'portrait' : 'landscape',
+    engine: s.engine === 'tinyasr' ? 'tinyasr' : 'cloud'
   } };
 }
 function loadData(storage) {
   try {
     const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return defaultData();
+    if (!raw) {
+      const fresh = defaultData();
+      // A previous local activity log identifies an existing installation whose settings were never saved.
+      // Preserve its former effective defaults before the new-install defaults take effect.
+      if (storage.getItem('ting-display-log-v1')) {
+        fresh.settings.size = 10; fresh.settings.engine = 'cloud';
+        storage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+      }
+      return fresh;
+    }
     const parsed = JSON.parse(raw), current = validateData(parsed);
     // 搬移時保留既有設定，僅補上新版選項並寫回格式。
     if (parsed.version !== current.version || parsed.settingsRevision !== SETTINGS_REVISION) {

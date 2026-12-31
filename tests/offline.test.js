@@ -6,8 +6,9 @@ import { once } from 'node:events';
 import { get } from 'node:http';
 import vm from 'node:vm';
 
-const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './conversation.js', './modes.js', './log.js', './display-tools.js', './speech.js', './test-mode.js',
-  './manifest.webmanifest', './icon-192.svg', './icon-512.svg', './icon-maskable-192.svg', './icon-maskable-512.svg'];
+const files = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './conversation.js', './modes.js', './log.js', './display-tools.js', './speech.js', './tinyasr-engine.js', './tinyasr-worker.js', './assets/tinyasr/tinyasr.wasm', './assets/tinyasr/TINYASR-LICENSE.txt', './assets/tinyasr/SILERO-VAD-LICENSE.txt', './assets/tinyasr/CC-BY-3.0.html', './ASSET-LICENSES.md', './test-mode.js',
+  './manifest.webmanifest', './install-qr.svg', './icon-192.svg', './icon-512.svg', './icon-maskable-192.svg', './icon-maskable-512.svg'];
+const modelFiles = ['./assets/tinyasr/zh.tzf.gz', './assets/tinyasr/silero_vad.onnx.gz'];
 
 // 本機測試伺服器使用隨機埠，直接透過 HTTP 讀取以避免 fetch 的埠限制。
 function readLocalResource(url) {
@@ -30,7 +31,7 @@ test('子路徑靜態伺服器提供所有 PWA 資源', async () => {
     const [chunk] = await once(server.stdout, 'data');
     const base = chunk.toString().trim();
     assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/ting-display\/$/);
-    for (const file of [...files, './sw.js']) {
+    for (const file of [...files, ...modelFiles, './sw.js']) {
       const response = await readLocalResource(new URL(file, base));
       assert.equal(response.status, 200, file);
       assert.ok((await response.arrayBuffer()).byteLength > 0, file);
@@ -82,6 +83,7 @@ test('服務工作者安裝、更新與離線讀取流程模擬', async () => {
   }
   await caches.open('ting-display-v0-' + scope);
   await caches.open('other-app');
+  await caches.open('ting-model-' + scope);
   await lifecycle('install');
   assert.equal(skipped, false);
   let activation;
@@ -93,6 +95,7 @@ test('服務工作者安裝、更新與離線讀取流程模擬', async () => {
   await lifecycle('activate');
   assert.ok(claimed);
   assert.ok(!stores.has('ting-display-v0-' + scope));
+  assert.ok(stores.has('ting-model-' + scope), 'app update must keep the separately prefixed offline model cache');
   assert.ok(stores.has('other-app'));
   online = false;
   for (const file of files) {
@@ -103,4 +106,5 @@ test('服務工作者安裝、更新與離線讀取流程模擬', async () => {
   let intercepted = false;
   handlers.fetch({ request: { url: 'https://example.org/', method: 'GET' }, respondWith() { intercepted = true; } });
   assert.equal(intercepted, false);
+  assert.equal(requests.includes(new URL(modelFiles[0], scope).href), false, 'model bytes must stay out of the service worker FILES cache');
 });

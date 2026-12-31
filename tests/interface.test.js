@@ -33,7 +33,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   globalThis.history = { state: null, pushState(s) { this.state = s; }, back() {} };
   globalThis.requestAnimationFrame = () => 1; globalThis.cancelAnimationFrame = () => {};
   const timers = []; globalThis.setTimeout = (fn, delay) => { timers.push({ fn, delay }); return timers.length; }; globalThis.clearTimeout = () => {};
-  await import('../core.js'); await import('../conversation.js'); await import('../modes.js'); await import('../log.js'); await import('../speech.js'); await import('../version.js');
+  await import('../core.js'); await import('../conversation.js'); await import('../modes.js'); await import('../log.js'); await import('../speech.js'); await import('../tinyasr-engine.js'); await import('../version.js');
   assert.equal(typeof globalThis.SpeechRecognition, 'function');
   await import('../app.js?interface-test');
   const get = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
@@ -98,8 +98,8 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   assert.equal(get('listening-label').textContent, '聆聽中');
   get('open-typing').click(); get('message').value = '插播檢查'; get('show').click();
   assert.equal(get('listening-label').textContent, '插播暫停');
-  get('mic-toggle').click(); assert.equal(get('listening-label').textContent, '關閉');
-  get('insert-return').click(); assert.equal(get('listening-label').textContent, '關閉');
+  get('mic-toggle').click(); assert.equal(get('listening-label').textContent, '已暫停');
+  get('insert-return').click(); assert.equal(get('listening-label').textContent, '已暫停');
   get('open-typing').click(); get('message').value = '重新開始檢查'; get('show').click();
   get('mic-toggle').click(); assert.equal(get('insert-cover').hidden, true);
   assert.equal(get('listening-label').textContent, '聆聽中');
@@ -118,7 +118,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   assert.ok(activity.some(row => row.event === 'app-start' && row.online === false), 'startup onLine is recorded without conversation text');
   assert.equal(activity.filter(row => row.event === 'review-enter').length, 3, 'roll and pop review entries log once each');
   globalThis.lastRecognition.onerror({ error: 'not-allowed' });
-  assert.equal(get('listening-label').textContent, '關閉');
+  assert.equal(get('listening-label').textContent, '已暫停');
   await Promise.resolve(); await Promise.resolve();
   const requestCount = wakeRequests;
   documentEvents.visibilitychange?.(); await Promise.resolve(); await Promise.resolve();
@@ -133,7 +133,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   assert.equal(get('idle-cover').open, true, 'Escape cannot dismiss the timeout cover');
   get('idle-continue').click();
   assert.equal(get('idle-cover').open, false);
-  assert.equal(get('listening-label').textContent, '關閉', 'continuing leaves listening paused');
+  assert.equal(get('listening-label').textContent, '已暫停', 'continuing leaves listening paused');
   await Promise.resolve(); await Promise.resolve();
   get('idle-minutes').value = '0'; get('idle-minutes').onchange({ target: { value: '0' } });
   await Promise.resolve(); await Promise.resolve();

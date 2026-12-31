@@ -17,7 +17,7 @@ test('舊設定遷移並保存閒置逾時與直排選項', () => {
     phrases: ['保留'], settings: { mode: 'large', size: 4, speed: 3.5, theme: 'light', idleDim: false } })]]);
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   const data = loadData(storage);
-  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape' });
+  assert.deepEqual(data.settings, { mode: 'roll', size: 4, speed: 4, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape', engine: 'cloud' });
   data.settings.idleMinutes = 5; data.settings.railSide = 'left'; saveData(storage, data);
   assert.deepEqual(loadData(storage), data);
 });

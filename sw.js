@@ -5,8 +5,8 @@
  */
 importScripts('./version.js');
 const CACHE = 'ting-display-' + globalThis.APP_VERSION + '-' + self.registration.scope;
-const FILES = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './conversation.js', './modes.js', './log.js', './display-tools.js', './speech.js', './test-mode.js',
-  './manifest.webmanifest', './icon-192.svg', './icon-512.svg', './icon-maskable-192.svg', './icon-maskable-512.svg'];
+const FILES = ['./', './index.html', './style.css', './version.js', './app.js', './core.js', './conversation.js', './modes.js', './log.js', './display-tools.js', './speech.js', './tinyasr-engine.js', './tinyasr-worker.js', './test-mode.js', './assets/tinyasr/tinyasr.wasm', './assets/tinyasr/TINYASR-LICENSE.txt', './assets/tinyasr/SILERO-VAD-LICENSE.txt', './assets/tinyasr/CC-BY-3.0.html', './ASSET-LICENSES.md',
+  './manifest.webmanifest', './install-qr.svg', './icon-192.svg', './icon-512.svg', './icon-maskable-192.svg', './icon-maskable-512.svg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(
     FILES.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' }))

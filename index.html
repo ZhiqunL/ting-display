@@ -58,6 +58,20 @@
     <div class="dialog-head"><button id="close-settings">← 返回</button><h2>設定</h2></div>
     <p id="settings-notice" class="notice" role="status" aria-live="polite"></p>
     <div class="settings-grid">
+      <label>語音引擎
+        <select id="speech-engine"><option value="tinyasr">TinyASR 離線辨識</option><option value="cloud">雲端語音辨識</option></select>
+      </label>
+      <p id="engine-disclosure" class="helper"></p>
+      <p id="model-status" class="helper" role="status" aria-live="polite">TinyASR 模型尚未檢查。</p>
+      <div class="engine-actions"><button id="check-offline-ready">檢查離線就緒</button><button id="cancel-model-download" hidden>取消下載</button><button id="remove-offline-model">刪除離線模型</button></div>
+      <p class="helper">離線辨識不會把收音或文字送到雲端。下載模型時，部署網站可看到下載要求的 IP 位址。<a href="./ASSET-LICENSES.md" target="_blank" rel="noopener">查看離線授權與來源</a></p>
+      <section class="install-share" aria-labelledby="install-share-title">
+        <h3 id="install-share-title">分享與安裝</h3>
+        <div class="install-share-row"><img src="./install-qr.svg" width="144" height="144" alt="聽無來看覓安裝網址 QR code"><div class="install-share-actions"><button id="share-install-link">分享連結</button><button id="copy-install-link">複製連結</button></div></div>
+        <a id="install-link" href="https://zhiqunl.github.io/ting-display/">https://zhiqunl.github.io/ting-display/</a>
+        <p id="install-share-notice" class="helper" role="status" aria-live="polite"></p>
+        <details><summary>iPhone 加入主畫面</summary><ol class="install-steps"><li><b class="install-step-icon" aria-hidden="true">◉</b>先在 Safari 開啟上方 QR code 或分享連結。</li><li><b class="install-step-icon" aria-hidden="true">↥</b>點底部「分享」圖示。</li><li><b class="install-step-icon" aria-hidden="true">＋</b>向下選「加入主畫面」，再點「加入」。</li><li><b class="install-step-icon" aria-hidden="true">⌂</b>從主畫面開啟 App，再到語音引擎選 TinyASR 下載模型。</li></ol></details>
+      </section>
       <label>預設字級
         <select id="size"><option value="10">最小</option><option value="8">小</option><option value="6">中</option><option value="5">大</option><option value="4">最大</option></select>
       </label>
@@ -82,8 +96,10 @@
   <main id="conversation" class="rail-right" hidden aria-label="對話展示">
     <header class="conversation-header">
       <span class="conversation-title">聽無來看覓</span>
-      <span id="listening-state" class="listen-state"><i></i><span id="listening-label">已暫停</span></span>
+      <span id="engine-label" class="engine-label">雲端語音</span>
+      <span id="listening-state" class="listen-state" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="listening-label">已暫停</span></span>
       <span id="conversation-notice" class="conversation-notice" role="status" aria-live="polite"></span>
+      <button id="restart-listening" class="restart-hint" hidden>聽不到字？點這裡重新聆聽</button>
       <button id="restore-presentation" hidden>點一下恢復橫屏</button>
     </header>
     <div class="conversation-layout">
@@ -121,7 +137,7 @@
       <button id="swap-rail">控制列換到左側</button>
       <button id="orientation-toggle">切換直屏／橫屏</button>
       <button id="flip-reading">翻轉展示 180°</button>
-      <button id="export-log">匯出隱私 LOG</button>
+      <button id="export-log">匯出 LOG</button>
       <button id="end-dialog-open" class="danger">結束對話</button>
     </section>
     <dialog id="end-dialog">
@@ -144,6 +160,7 @@
   <script defer src="./log.js"></script>
   <script defer src="./display-tools.js"></script>
   <script defer src="./speech.js"></script>
+  <script defer src="./tinyasr-engine.js"></script>
   <script defer src="./test-mode.js"></script>
   <script defer src="./app.js"></script>
 </body>

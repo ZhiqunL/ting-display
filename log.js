@@ -10,11 +10,13 @@
     'conversation-start', 'conversation-end', 'mic-on', 'mic-off', 'speech-start',
     'speech-end', 'speech-error', 'speech-final', 'watchdog-restart', 'interruption-marker', 'insert-phrase', 'insert-typed',
     'mode-change', 'review-enter', 'review-latest', 'pop-page', 'phrase-save', 'rotate', 'theme-change',
-    'rail-change', 'font-change', 'speed-change', 'idle-cover', 'idle-resume', 'app-update-blocked', 'app-start'
+    'rail-change', 'font-change', 'speed-change', 'idle-cover', 'idle-resume', 'app-update-blocked', 'app-start',
+    'engine-change', 'model-download-start', 'model-download-end', 'model-download-cancel', 'model-remove', 'engine-fallback', 'session-aging-hint'
   ]);
   const ALLOWED_FIELDS = new Set([
     'version', 'sessionId', 'segmentId', 'length', 'mode', 'size', 'speed', 'theme',
-    'railSide', 'errorCode', 'elapsedMs', 'source', 'pageIndex', 'reason', 'online'
+    'railSide', 'errorCode', 'elapsedMs', 'source', 'pageIndex', 'reason', 'online',
+    'engineId', 'sessionAgeMs', 'sinceOutputMs', 'bytes'
   ]);
 
   function createActivityLog({ storage = null, clock = () => Date.now(), limit = MAX_LOGS, version = 'unknown' } = {}) {

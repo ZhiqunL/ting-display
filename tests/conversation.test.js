@@ -39,6 +39,16 @@ test('只有新場次 interim 也會新增完整句段，final 只修正本場�
   assert.equal(current.status, 'final');
 });
 
+test('同場次只接受遞增序號，遲到與重複事件不回改已提交 final', () => {
+  const conversation = createConversation(); conversation.beginSession('ordered');
+  assert.equal(conversation.updateSpeech('ordered', [], '較舊暫定字', 1, 1), true);
+  assert.equal(conversation.updateSpeech('ordered', [], '最新暫定字', 2, 2), true);
+  assert.equal(conversation.updateSpeech('ordered', [], '倒序暫定字', 3, 1), false);
+  assert.equal(conversation.updateSpeech('ordered', ['已提交句。'], '', 4, 3), true);
+  assert.equal(conversation.updateSpeech('ordered', ['重複提交句。'], '', 5, 3), false);
+  assert.deepEqual(conversation.segments.map(item => [item.text, item.status]), [['已提交句。', 'final']]);
+});
+
 test('final 比本場 interim 短時只替換本場內容，不改舊場次', () => {
   const conversation = createConversation();
   conversation.beginSession('a');
