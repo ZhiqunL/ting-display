@@ -150,4 +150,3 @@ test('model installation validates bytes before cache commit and reuses verified
   await engine.remove();
   assert.equal(await engine.isInstalled(), false);
 });
-
