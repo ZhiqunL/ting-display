@@ -114,7 +114,7 @@ test('舊設定遷移保留常用句並寫回新格式', () => {
   assert.deepEqual(JSON.parse(map.get(STORAGE_KEY)), migrated);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 50, speed: 20 } }).settings.size, 10);
   assert.equal(validateData({ ...old, settings: { ...old.settings, size: 150, speed: 200 } }).settings.speed, 3);
-  assert.deepEqual(defaultData().settings, { mode: 'roll', size: 6, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape', engine: 'tinyasr' });
+  assert.deepEqual(defaultData().settings, { mode: 'roll', size: 6, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape', engine: 'cloud' });
   assert.throws(() => validateData({ ...migrated, settings: { ...migrated.settings, speed: 2.3 } }));
 });
 test('沒有設定但保留舊 LOG 的既有安裝先寫回舊有效預設', () => {

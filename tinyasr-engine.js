@@ -26,12 +26,12 @@
   function cacheAssetKey(asset) { return `${asset.url}?tinyasr_revision=${MANIFEST.revision}`; }
 
   class TinyAsrEngine {
-    constructor({ onState = () => {}, onEvent = () => {}, fetcher = fetch, cacheApi = globalThis.caches || null, workerFactory = url => new Worker(url), mediaDevices = globalThis.navigator?.mediaDevices, AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext } = {}) {
+    constructor({ onState = () => {}, onEvent = () => {}, fetcher = (...args) => globalThis.fetch(...args), cacheApi = globalThis.caches || null, workerFactory = url => new Worker(url), mediaDevices = globalThis.navigator?.mediaDevices, AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext } = {}) {
       this.onState = onState; this.onEvent = onEvent; this.fetcher = fetcher; this.cacheApi = cacheApi; this.workerFactory = workerFactory; this.mediaDevices = mediaDevices; this.AudioContextClass = AudioContextClass;
       this.capabilities = Object.freeze({ id: 'tinyasr', revisableInterim: true, finalRevisions: false, audioFormat: '16kHz mono Float32', language: 'zh-Hant' });
-      this.worker = null; this.pending = new Map(); this.ready = false; this.installed = false; this.loading = null; this.cancelDownload = null;
+      this.worker = null; this.pending = new Map(); this.ready = false; this.installed = false; this.loading = null; this.loadPromise = null; this.cancelDownload = null;
       this.stream = null; this.audioContext = null; this.processor = null; this.source = null; this.silence = null;
-      this.active = false; this.seq = 0; this.sessionId = null; this.committed = ''; this.open = ''; this.tail = ''; this.charCount = 0; this.lastOutputAt = 0;
+      this.active = false; this.startToken = 0; this.workerHasSession = false; this.seq = 0; this.sessionId = null; this.committed = ''; this.open = ''; this.tail = ''; this.charCount = 0; this.lastOutputAt = 0;
     }
     get manifest() { return MANIFEST; }
     get cacheKey() { return cacheName(); }
@@ -115,6 +115,12 @@
     }
     async load() {
       if (this.ready) return true;
+      if (this.loadPromise) return this.loadPromise;
+      this.loadPromise = this.loadOnce().finally(() => { this.loadPromise = null; });
+      return this.loadPromise;
+    }
+    async loadOnce() {
+      if (this.ready) return true;
       if (!await this.isInstalled()) throw new Error('離線模型尚未安裝。');
       const wasm = await verify(await (await this.fetcher(MANIFEST.wasm.url)).arrayBuffer(), MANIFEST.wasm);
       const modelGzip = await this.cachedAsset(MANIFEST.model), vadGzip = await this.cachedAsset(MANIFEST.vad);
@@ -127,22 +133,37 @@
     }
     async start(sessionId) {
       if (this.active) await this.stop();
+      const token = ++this.startToken;
+      const ensureCurrent = () => { if (token !== this.startToken) throw new DOMException('離線聆聽已取消。', 'AbortError'); };
       await this.load();
+      ensureCurrent();
       if (!this.AudioContextClass || !this.mediaDevices?.getUserMedia) throw new Error('此裝置無法使用離線收音。');
       this.sessionId = sessionId; this.seq = 0; this.committed = ''; this.open = ''; this.tail = ''; this.charCount = 0;
+      this.workerHasSession = true;
       const started = this.waitFor('started'); this.worker.postMessage({ type: 'start', file: MANIFEST.model.name.replace(/\.gz$/, ''), lang: MANIFEST.model.language }); await started;
+      let stream = null, source = null, processor = null, silence = null;
       try {
-        this.stream = await this.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        ensureCurrent();
+        stream = await this.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (token !== this.startToken) { stream.getTracks?.().forEach(track => track.stop()); ensureCurrent(); }
         await this.prepareAudioContext();
-        this.source = this.audioContext.createMediaStreamSource(this.stream); this.processor = this.audioContext.createScriptProcessor(4096, 1, 1); this.silence = this.audioContext.createGain(); this.silence.gain.value = 0;
-        this.processor.onaudioprocess = event => {
+        ensureCurrent();
+        source = this.audioContext.createMediaStreamSource(stream); processor = this.audioContext.createScriptProcessor(4096, 1, 1); silence = this.audioContext.createGain(); silence.gain.value = 0;
+        processor.onaudioprocess = event => {
           if (!this.active) return;
           const input = event.inputBuffer.getChannelData(0), output = this.resample(input, this.audioContext.sampleRate, 16000);
           if (output.length) this.worker.postMessage({ type: 'audio', x: output }, [output.buffer]);
         };
-        this.source.connect(this.processor); this.processor.connect(this.silence); this.silence.connect(this.audioContext.destination);
+        source.connect(processor); processor.connect(silence); silence.connect(this.audioContext.destination);
+        ensureCurrent();
+        this.stream = stream; this.source = source; this.processor = processor; this.silence = silence;
         this.active = true; this.onState({ state: 'listening' }); return true;
-      } catch (error) { this.worker.postMessage({ type: 'stop' }); this.cleanupAudio(); throw error; }
+      } catch (error) {
+        if (token === this.startToken && this.workerHasSession) { this.worker.postMessage({ type: 'stop' }); this.workerHasSession = false; }
+        if (processor) { processor.onaudioprocess = null; try { processor.disconnect(); } catch {} }
+        try { source?.disconnect(); silence?.disconnect(); } catch {}
+        stream?.getTracks?.().forEach(track => track.stop()); throw error;
+      }
     }
     resample(input, sourceRate, targetRate) {
       if (sourceRate === targetRate) return new Float32Array(input);
@@ -157,18 +178,22 @@
         return (index > 0 || previous ? (word?.join ? '' : ' ') : '') + text;
       }).join('');
       for (const item of events) {
-        if (item.type === 'commit') { this.committed += wordsText(item.words, this.committed); this.open = ''; this.tail = ''; }
-        else if (item.type === 'partial') { this.open = wordsText(item.open, this.committed); this.tail = wordsText(item.tail, this.committed + this.open); }
-        else if (item.type === 'eou') {
-          const text = (this.committed + this.open + this.tail).trim();
-          if (text) this.onEvent({ sessionId: this.sessionId, sequence: ++this.seq, finals: [text], interim: '', appendOnly: true });
-          this.committed = ''; this.open = ''; this.tail = ''; this.charCount = 0; continue;
+        if (item.type === 'commit') {
+          const text = wordsText(item.words).trim(); this.open = ''; this.tail = ''; this.charCount = 0;
+          const chars = Array.from(text);
+          for (let offset = 0; offset < chars.length; offset += 600) {
+            const final = chars.slice(offset, offset + 600).join('');
+            if (final) this.onEvent({ sessionId: this.sessionId, sequence: ++this.seq, finals: [final], interim: '', appendOnly: true });
+          }
+          if (text) this.lastOutputAt = Date.now();
+          continue;
         }
-        const draft = (this.committed + this.open + this.tail).trim(); this.charCount = Array.from(draft).length;
-        if (this.charCount > 600) {
-          const chars = Array.from(draft), text = chars.slice(0, 600).join(''); this.onEvent({ sessionId: this.sessionId, sequence: ++this.seq, finals: [text], interim: '', appendOnly: true });
-          this.committed = chars.slice(600).join(''); this.open = ''; this.tail = ''; this.charCount = Array.from(this.committed).length;
-        } else if (draft) this.onEvent({ sessionId: this.sessionId, sequence: ++this.seq, finals: [], interim: draft, appendOnly: true });
+        else if (item.type === 'partial') { this.open = wordsText(item.open); this.tail = wordsText(item.tail, this.open); }
+        else if (item.type === 'eou') {
+          this.open = ''; this.tail = ''; this.charCount = 0; continue;
+        }
+        const draft = (this.open + this.tail).trim(); this.charCount = Array.from(draft).length;
+        if (draft) this.onEvent({ sessionId: this.sessionId, sequence: ++this.seq, finals: [], interim: Array.from(draft).slice(0, 600).join(''), appendOnly: true });
         if (draft) this.lastOutputAt = Date.now();
       }
     }
@@ -178,8 +203,8 @@
       this.stream?.getTracks?.().forEach(track => track.stop()); this.stream = this.source = this.processor = this.silence = null;
     }
     async stop() {
-      const wasActive = this.active; this.active = false; this.cleanupAudio();
-      if (this.worker && wasActive) { const stopped = this.waitFor('stopped'); this.worker.postMessage({ type: 'stop' }); await stopped.catch(() => {}); }
+      ++this.startToken; this.active = false; this.cleanupAudio();
+      if (this.worker && this.workerHasSession) { const stopped = this.waitFor('stopped'); this.worker.postMessage({ type: 'stop' }); await stopped.catch(() => {}); this.workerHasSession = false; }
       this.onState({ state: 'stopped' });
     }
     async close() { await this.stop(); this.worker?.terminate(); this.worker = null; this.ready = false; }

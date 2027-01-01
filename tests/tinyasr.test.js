@@ -22,15 +22,103 @@ test('model cache has a project prefix outside service worker app cleanup', () =
   assert.match(cacheAssetKey(MANIFEST.model), new RegExp(MANIFEST.revision));
 });
 
-test('TinyASR commit 與 partial 累積為 interim，eou 只提交一次 final 並帶遞增序號', () => {
+test('TinyASR commit is final without eou; partial is interim with a 600-character cap', () => {
   const events = [], engine = new TinyAsrEngine({ onEvent: item => events.push(item), cacheApi: null, fetcher: async () => { throw new Error('unused'); } });
   engine.sessionId = 8;
   engine.consume([{ type: 'commit', words: [{ text: '你', join: true }] }]);
   engine.consume([{ type: 'partial', open: [{ text: '好', join: true }], tail: [] }]);
-  engine.consume([{ type: 'eou' }]);
+  engine.consume([{ type: 'commit', words: [{ text: '嗎', join: true }] }]);
   assert.deepEqual(events.map(item => [item.sequence, item.finals, item.interim, item.appendOnly]), [
-    [1, [], '你', true], [2, [], '你好', true], [3, ['你好'], '', true]
+    [1, ['你'], '', true], [2, [], '好', true], [3, ['嗎'], '', true]
   ]);
+  engine.consume([{ type: 'partial', open: [{ text: '字'.repeat(700), join: true }], tail: [] }]);
+  assert.equal(events.at(-1).interim.length, 600);
+  assert.equal(events.at(-1).finals.length, 0, 'a long partial is capped without committing text that may be revised');
+});
+
+test('default fetch wrapper calls browser fetch with its global receiver', async () => {
+  const original = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = function (url, options) { called = this === globalThis && url === './assets/tinyasr/tinyasr.wasm' && !options; return Promise.resolve(new Response('ok')); };
+  try {
+    const engine = new TinyAsrEngine({ cacheApi: null });
+    assert.equal(await (await engine.fetcher('./assets/tinyasr/tinyasr.wasm')).text(), 'ok');
+    assert.equal(called, true);
+  } finally { globalThis.fetch = original; }
+});
+
+test('concurrent readiness and listen loads share one runtime load attempt', async () => {
+  let calls = 0, rejectFetch;
+  const engine = new TinyAsrEngine({ cacheApi: null, fetcher: () => { calls++; return new Promise((_, reject) => { rejectFetch = reject; }); } });
+  engine.isInstalled = async () => true;
+  const first = engine.load(), second = engine.load();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 1);
+  rejectFetch(new Error('offline fixture'));
+  const results = await Promise.allSettled([first, second]);
+  assert.ok(results.every(result => result.status === 'rejected'));
+});
+
+test('TinyASR stop during getUserMedia cancels the start and ends the returned track', async () => {
+  let resolveMedia, trackStopped = false;
+  const mediaDevices = { getUserMedia: () => new Promise(resolve => { resolveMedia = resolve; }) };
+  class AudioContextMock {
+    constructor() { this.sampleRate = 16000; this.destination = {}; }
+    async resume() {}
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
+    createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+  }
+  const worker = { postMessage(message) { queueMicrotask(() => this.onmessage({ data: { type: message.type === 'start' ? 'started' : 'stopped' } })); }, terminate() {} };
+  const engine = new TinyAsrEngine({ cacheApi: null, mediaDevices, AudioContextClass: AudioContextMock, workerFactory: () => worker });
+  engine.ready = true; engine.worker = worker; worker.onmessage = event => engine.onMessage(event);
+  const starting = engine.start(9);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof resolveMedia, 'function');
+  await engine.stop();
+  resolveMedia({ getTracks: () => [{ stop() { trackStopped = true; } }] });
+  await assert.rejects(starting, { name: 'AbortError' });
+  assert.equal(trackStopped, true);
+  assert.equal(engine.active, false);
+  assert.equal(engine.stream, null);
+});
+
+test('TinyASR manual stop ends an active microphone track', async () => {
+  let trackStopped = false;
+  const stream = { getTracks: () => [{ stop() { trackStopped = true; } }] };
+  const mediaDevices = { async getUserMedia() { return stream; } };
+  class AudioContextMock {
+    constructor() { this.sampleRate = 16000; this.destination = {}; }
+    async resume() {}
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
+    createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+  }
+  const worker = { postMessage(message) { queueMicrotask(() => {
+    if (message.type === 'start') this.onmessage({ data: { type: 'started' } });
+    if (message.type === 'stop') this.onmessage({ data: { type: 'stopped' } });
+  }); }, terminate() {} };
+  const engine = new TinyAsrEngine({ cacheApi: null, mediaDevices, AudioContextClass: AudioContextMock });
+  engine.ready = true; engine.worker = worker; worker.onmessage = event => engine.onMessage(event);
+  await engine.start(10);
+  assert.equal(engine.active, true);
+  await engine.stop();
+  assert.equal(trackStopped, true);
+  assert.equal(engine.active, false);
+});
+
+test('TinyASR finish commit is delivered before stopped resolves', async () => {
+  const events = [];
+  const worker = { postMessage(message) {
+    if (message.type === 'stop') queueMicrotask(() => {
+      this.onmessage({ data: { type: 'events', ev: [{ type: 'commit', words: [{ text: '尾段', join: true }] }] } });
+      this.onmessage({ data: { type: 'stopped' } });
+    });
+  }, terminate() {} };
+  const engine = new TinyAsrEngine({ cacheApi: null, onEvent: item => events.push(item) });
+  engine.worker = worker; engine.workerHasSession = true; engine.sessionId = 3; worker.onmessage = event => engine.onMessage(event);
+  await engine.stop();
+  assert.deepEqual(events.map(event => event.finals), [['尾段']]);
 });
 
 test('model installation validates bytes before cache commit and reuses verified assets', async () => {

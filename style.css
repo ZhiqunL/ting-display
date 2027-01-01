@@ -192,9 +192,9 @@ body.dark .restart-hint { color: #d8f2df; background: #214a34; border-color: #9b
 @media (orientation: portrait) {
   #conversation { grid-template-rows: minmax(42px,max-content) minmax(0,1fr); }
   .conversation-layout, .rail-left .conversation-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) 70px; grid-template-areas: "reader" "rail"; }
-  .control-rail { flex-direction: row; overflow: auto hidden; }
-  .rail-button { flex: 0 0 auto; width: auto; min-width: 80px; justify-content: center; flex-direction: column; gap: 1px; padding: 3px 8px; font-size: 11px; }
-  .rail-button#mic-toggle { min-width: 98px; min-height: 64px; }
+  .control-rail { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 2px; overflow: hidden; }
+  .rail-button { width: 100%; min-width: 0; justify-content: center; flex-direction: column; gap: 1px; padding: 2px; font-size: 10px; white-space: normal; text-align: center; }
+  .rail-button#mic-toggle { min-width: 0; min-height: 58px; }
   .rail-button > span:first-child { font-size: 16px; height: 19px; }
   .more-panel, .rail-left .more-panel { top: auto; bottom: 80px; left: 6px; right: 6px; width: auto; max-height: 60dvh; }
 }

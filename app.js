@@ -50,7 +50,12 @@
   function startListening() {
     if (!micIntent) return;
     if (!el('insert-cover').hidden) { pauseReason = 'insert'; renderState(); return; }
+    resetAgingClock();
     pauseReason = null; voice.start(); renderState();
+  }
+  function resetAgingClock() {
+    lastSpeechOutputAt = 0; noOutputSinceAt = now(); agingHintForOutputAt = null;
+    el('restart-listening').hidden = true;
   }
   function armWatchdog() {
     clearTimeout(watchdogTimer);
@@ -130,14 +135,7 @@
     const generation = ++engineGeneration;
     activeEngine = 'tinyasr'; fallbackActive = fallback; listening = false; pauseReason = 'loading'; renderState();
     try {
-      if (!await offlineEngine.isInstalled()) {
-        log.record('model-download-start', { engineId: 'tinyasr' });
-        await offlineEngine.install({ signal: modelInstallController?.signal, onProgress: info => {
-          const message = `下載 ${info.name}：${Math.round(info.loaded / 1024 / 1024)} / ${Math.max(1, Math.round(info.total / 1024 / 1024))} MB`;
-          el('model-status').textContent = message; el('home-notice').textContent = message; setConversationNotice(message, 0);
-        } });
-        log.record('model-download-end', { engineId: 'tinyasr', bytes: MANIFEST.model.bytes + MANIFEST.vad.bytes });
-      }
+      if (!await offlineEngine.isInstalled()) throw new Error('請先到設定按「下載並檢查離線就緒」，下載完成後再開始聆聽。');
       await offlineEngine.prepareAudioContext();
       await offlineEngine.load();
       if (generation !== engineGeneration || !micIntent || pauseReason === 'insert' || idleExpired) return;
@@ -163,23 +161,25 @@
     get supported() { return data.settings.engine === 'tinyasr' ? !!offlineEngine.AudioContextClass && !!navigator.mediaDevices?.getUserMedia : !!Recognition; },
     get capabilities() { return activeEngine === 'tinyasr' ? offlineEngine.capabilities : Object.freeze({ id: 'cloud', revisableInterim: true, finalRevisions: true }); },
     start() {
-      if (data.settings.engine === 'tinyasr' || fallbackActive) { offlineEngine.prepareAudioContext().catch(() => {}); startOffline({ fallback: fallbackActive }); return; }
+      fallbackActive = false;
+      activeEngine = data.settings.engine;
+      if (data.settings.engine === 'tinyasr') { offlineEngine.prepareAudioContext().catch(() => {}); startOffline(); return; }
       activeEngine = 'cloud';
       if (!Recognition) { pauseReason = 'engine-error'; setConversationNotice('此環境沒有雲端語音辨識；可在設定下載離線模型。', 0); renderState(); return; }
       if (navigator.onLine === false) { fallbackFromCloud(); return; }
       offlineEngine.prepareAudioContext().catch(() => {});
       pauseReason = null; cloudVoice.start(); renderState();
     },
-    stop(reason = 'manual') {
+    async stop(reason = 'manual') {
       ++engineGeneration; clearTimeout(watchdogTimer); listening = false;
-      if (offlineEngine.loading) offlineEngine.cancel();
       if (activeEngine === 'tinyasr') {
-        if (activeSessionId !== null) {
-          conversation.endSession(activeSessionId, { reason });
-          log.record('speech-end', { sessionId: activeSessionId, reason, engineId: 'tinyasr', sessionAgeMs: now() - sessionStartedAt, sinceOutputMs: lastSpeechOutputAt ? now() - lastSpeechOutputAt : 0 });
+        const sessionId = activeSessionId;
+        await offlineEngine.stop();
+        if (sessionId !== null && activeSessionId === sessionId) {
+          conversation.endSession(sessionId, { reason });
+          log.record('speech-end', { sessionId, reason, engineId: 'tinyasr', sessionAgeMs: now() - sessionStartedAt, sinceOutputMs: lastSpeechOutputAt ? now() - lastSpeechOutputAt : 0 });
           activeSessionId = null;
         }
-        offlineEngine.stop();
       }
       else cloudVoice.stop(reason);
       renderState();
@@ -200,7 +200,7 @@
   function idleDelay() { return data.settings.idleMinutes === 0 ? 0 : data.settings.testFastMode ? 5000 : data.settings.idleMinutes * 60000; }
   function idleCoverOpen() { return el('idle-cover').open === true; }
   function stopIdleActivities() {
-    if (voice.wanted) voice.stop('idle-timeout');
+    voice.stop('idle-timeout');
     micIntent = false; pauseReason = 'idle-timeout'; listening = false;
     clearTimeout(networkProbeTimer); networkProbeTimer = 0; clearTimeout(watchdogTimer); watchdogTimer = 0;
     stopDictation(false);
@@ -329,6 +329,7 @@
   }
   function enter({ listen = false, phrase = null } = {}) {
     presentationDismissed = false; rollLeftBottom = false;
+    resetAgingClock();
     el('home').hidden = true; el('conversation').hidden = false;
     if (!history.state?.conversation) history.pushState({ conversation: true }, '');
     log.record('conversation-start', { mode });
@@ -379,7 +380,7 @@
     if (!el('conversation').hidden && !insertReturn) {
       insertReturn = { mode };
       pauseReason = 'insert';
-      if (voice.wanted) voice.stop('insert');
+      voice.stop('insert');
     }
     conversation.insert(text, source); mode = 'pop';
     el('insert-text').textContent = text.trim(); el('insert-paused').textContent = micIntent ? '已暫停聆聽' : '對話尚未開始聆聽';
@@ -390,6 +391,7 @@
     el('insert-cover').hidden = true;
     if (insertReturn) { mode = insertReturn.mode; insertReturn = null; }
     if (pauseReason === 'insert') pauseReason = null;
+    resetAgingClock();
     startListening();
     render(); resetIdle();
   }
@@ -407,7 +409,7 @@
     const installed = await offlineEngine.isInstalled().catch(() => false);
     el('model-status').textContent = installed
       ? `模型與 VAD 已下載、雜湊正確${offlineEngine.ready ? '，試載成功' : '，尚未試載'}。INT4 模型 ${MANIFEST.model.bytes.toLocaleString()} bytes，安裝總量 ${(MANIFEST.model.bytes + MANIFEST.vad.bytes).toLocaleString()} bytes（上限 256 MiB），執行約需 ${MANIFEST.runtimeMemoryEstimateMiB} MiB RAM（依裝置而異）；TinyASR ${MANIFEST.revision.slice(0, 12)}。`
-      : offlineEngine.wasInstalled() ? '模型快取已不存在或雜湊不符；請重新下載後再聆聽。' : '離線模型尚未下載。選擇 TinyASR 會下載約 39 MB；可取消或稍後再試。';
+      : offlineEngine.wasInstalled() ? '模型快取已不存在或雜湊不符；請重新下載後再聆聽。' : '離線模型尚未下載。按「下載並檢查離線就緒」後才會下載約 39 MB；可取消或稍後再試。';
     el('cancel-model-download').hidden = !offlineEngine.loading;
     el('remove-offline-model').disabled = !installed;
   }
@@ -428,15 +430,13 @@
   };
   el('speech-engine').onchange = async event => {
     const next = event.target.value === 'tinyasr' ? 'tinyasr' : 'cloud';
-    if (voice.wanted) voice.stop('engine-switch');
+    const resume = micIntent && !el('conversation').hidden;
+    await voice.stop('engine-switch');
     data.settings.engine = next; activeEngine = next; fallbackActive = false; persist();
     log.record('engine-change', { engineId: next }); renderState();
-    if (micIntent && !el('conversation').hidden) { pauseReason = null; startListening(); }
-    if (next === 'tinyasr') {
-      el('model-status').textContent = '正在下載離線模型…'; el('cancel-model-download').hidden = false;
-      offlineEngine.install({ onProgress: info => { el('model-status').textContent = `下載 ${info.name}：${Math.round(info.loaded / 1024 / 1024)} / ${Math.max(1, Math.round(info.total / 1024 / 1024))} MB`; } })
-        .then(() => refreshModelStatus()).catch(error => { el('model-status').textContent = error.name === 'AbortError' ? '模型下載已取消。' : `模型下載失敗：${error.message}`; });
-    } else refreshModelStatus();
+    if (resume) { pauseReason = null; startListening(); }
+    if (next === 'tinyasr' && !(await offlineEngine.isInstalled())) el('home-notice').textContent = 'TinyASR 尚未安裝；請在設定中按「下載並檢查離線就緒」。';
+    refreshModelStatus();
   };
   el('check-offline-ready').onclick = async () => {
     const button = el('check-offline-ready'); button.disabled = true; el('model-status').textContent = '正在下載並檢查模型…';
@@ -449,7 +449,7 @@
     finally { button.disabled = false; el('cancel-model-download').hidden = !offlineEngine.loading; el('remove-offline-model').disabled = !(await offlineEngine.isInstalled().catch(() => false)); }
   };
   el('cancel-model-download').onclick = () => { offlineEngine.cancel(); log.record('model-download-cancel', { engineId: 'tinyasr' }); };
-  el('remove-offline-model').onclick = async () => { if (activeEngine === 'tinyasr' && voice.wanted) { voice.stop('model-remove'); pauseReason = 'engine-error'; }
+  el('remove-offline-model').onclick = async () => { if (activeEngine === 'tinyasr') { await voice.stop('model-remove'); pauseReason = 'engine-error'; }
     await offlineEngine.remove(); log.record('model-remove', { engineId: 'tinyasr' }); await refreshModelStatus(); renderState(); };
   refreshModelStatus();
   el('open-typing').onclick = showTyping; el('rail-typing').onclick = showTyping;
@@ -497,11 +497,12 @@
   el('mic-toggle').onclick = () => {
     micIntent = !micIntent;
     if (micIntent) {
+      resetAgingClock();
       if (dictation) stopDictation(false);
       if (pauseReason === 'insert') { pauseReason = null; el('insert-cover').hidden = true; mode = insertReturn?.mode || mode; insertReturn = null; }
       if (pauseReason === 'background' || pauseReason === 'offline' || pauseReason === 'dictation' || pauseReason === 'engine-error') pauseReason = null;
       startListening(); log.record('mic-on');
-    } else { if (voice.wanted) voice.stop('manual'); log.record('mic-off'); }
+    } else { voice.stop('manual'); log.record('mic-off'); }
     render(); resetIdle();
   };
   el('insert-return').onclick = returnInsert;
@@ -615,7 +616,7 @@
     el('home-notice').textContent = '';
     if (pauseReason === 'offline') waitForNetwork();
   });
-  window.addEventListener('pagehide', () => { if (micIntent) { pauseReason = 'background'; if (voice.wanted) voice.stop('background'); } });
+  window.addEventListener('pagehide', () => { if (micIntent) { pauseReason = 'background'; voice.stop('background'); } });
   window.addEventListener('pageshow', () => { if (checkIdleExpiry()) return; if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); else acquireWakeLock(); });
   window.addEventListener('resize', () => { render(); });
   window.addEventListener('popstate', () => {
@@ -626,14 +627,14 @@
       el('more-panel').hidden = true; dialog?.close(); history.pushState({ conversation: true }, ''); return;
     }
     if (document.fullscreenElement) { presentationDismissed = true; el('restore-presentation').textContent = `點一下恢復${data.settings.orientation === 'landscape' ? '橫屏' : '直屏'}`; el('restore-presentation').hidden = false; try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} history.pushState({ conversation: true }, ''); return; }
-    micIntent = false; pauseReason = null; if (voice.wanted) voice.stop('manual');
+    micIntent = false; pauseReason = null; voice.stop('manual');
     el('conversation').hidden = true; el('home').hidden = false;
     setConversationNotice('');
     if (conversation.segments.length) el('resume-conversation').hidden = false;
     try { document.exitFullscreen?.().catch?.(() => {}); screen.orientation?.unlock?.(); } catch {} if (data.settings.idleMinutes !== 0) releaseWakeLock();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && micIntent && pauseReason !== 'insert' && pauseReason !== 'dictation') { pauseReason = 'background'; if (voice.wanted) voice.stop('background'); }
+    if (document.hidden && micIntent && pauseReason !== 'insert' && pauseReason !== 'dictation') { pauseReason = 'background'; voice.stop('background'); }
     else if (!document.hidden) { if (checkIdleExpiry()) return; acquireWakeLock(); if (pauseReason === 'background') { pauseReason = null; startListening(); } if (!el('conversation').hidden && !presentationDismissed) requestPresentation(); }
   });
   document.addEventListener('pointerdown', () => noteActivity(), { capture: true, passive: true });

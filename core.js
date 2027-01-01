@@ -17,8 +17,8 @@ function createMessage(text, source = 'typed', now = Date.now()) {
  */
 const FONT_LEVELS = Object.freeze([4, 5, 6, 8, 10]);
 const SPEED_LEVELS = Object.freeze([1, 2, 3, 4, 5]);
-const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 6, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape', engine: 'tinyasr' });
-const SETTINGS_REVISION = 8;
+const DEFAULT_SETTINGS = Object.freeze({ mode: 'roll', size: 6, speed: 2, theme: 'light', idleMinutes: 15, railSide: 'right', visibleLines: 3, testFastMode: false, orientation: 'landscape', engine: 'cloud' });
+const SETTINGS_REVISION = 9;
 const STORAGE_KEY = 'ting-display-v1';
 function defaultData() {
   return { version: 4, settingsRevision: SETTINGS_REVISION, phrases: ['請再說一次', '請稍等一下', '謝謝'], settings: { ...DEFAULT_SETTINGS } };

@@ -106,6 +106,7 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   const beforeOffline = globalThis.lastRecognition;
   const idleCountBeforeOffline = timers.filter(timer => timer.delay === 300000).length;
   globalThis.navigator.onLine = false; windowEvents.offline();
+  assert.equal(beforeOffline.aborted, true, 'offline fallback aborts the cloud recognizer before handing over');
   assert.equal(get('listening-label').textContent, '離線等待中');
   assert.equal(timers.filter(timer => timer.delay === 300000).length, idleCountBeforeOffline, 'offline listening keeps the already armed global timeout');
   get('mic-toggle').click(); get('mic-toggle').click();
@@ -139,7 +140,9 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   await Promise.resolve(); await Promise.resolve();
   const keepAwakeLock = locks.find(lock => !lock.released);
   assert.ok(keepAwakeLock, 'Keep Awake holds a Wake Lock after continuing');
+  const recognizerAtEnd = globalThis.lastRecognition;
   get('end-dialog-open').click(); get('confirm-end').click();
+  assert.equal(recognizerAtEnd.aborted, true, 'ending returns home only after aborting cloud recognition');
   assert.equal(get('conversation').hidden, true, 'ending the conversation returns home');
   assert.equal(keepAwakeLock.released, false, 'ending a conversation keeps the Keep Awake lock');
   get('start-voice').click(); await Promise.resolve(); await Promise.resolve();
@@ -147,5 +150,13 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   windowEvents.popstate?.();
   assert.equal(get('conversation').hidden, true, 'browser back returns home');
   assert.equal(keepAwakeLock.released, false, 'browser back keeps the Keep Awake lock');
+  let selectionDownloads = 0;
+  const install = globalThis.TinyAsrTools.TinyAsrEngine.prototype.install;
+  globalThis.TinyAsrTools.TinyAsrEngine.prototype.install = async () => { selectionDownloads++; };
+  const engineChoice = get('speech-engine'); engineChoice.value = 'tinyasr';
+  await engineChoice.onchange({ target: engineChoice });
+  assert.equal(selectionDownloads, 0, 'choosing TinyASR does not download until the explicit readiness action');
+  engineChoice.value = 'cloud'; await engineChoice.onchange({ target: engineChoice });
+  globalThis.TinyAsrTools.TinyAsrEngine.prototype.install = install;
   Date.now = realNow;
 });

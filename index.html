@@ -59,11 +59,11 @@
     <p id="settings-notice" class="notice" role="status" aria-live="polite"></p>
     <div class="settings-grid">
       <label>語音引擎
-        <select id="speech-engine"><option value="tinyasr">TinyASR 離線辨識</option><option value="cloud">雲端語音辨識</option></select>
+        <select id="speech-engine"><option value="cloud">雲端語音辨識（預設）</option><option value="tinyasr">TinyASR 離線辨識</option></select>
       </label>
       <p id="engine-disclosure" class="helper"></p>
       <p id="model-status" class="helper" role="status" aria-live="polite">TinyASR 模型尚未檢查。</p>
-      <div class="engine-actions"><button id="check-offline-ready">檢查離線就緒</button><button id="cancel-model-download" hidden>取消下載</button><button id="remove-offline-model">刪除離線模型</button></div>
+      <div class="engine-actions"><button id="check-offline-ready">下載並檢查離線就緒</button><button id="cancel-model-download" hidden>取消下載</button><button id="remove-offline-model">刪除離線模型</button></div>
       <p class="helper">離線辨識不會把收音或文字送到雲端。下載模型時，部署網站可看到下載要求的 IP 位址。<a href="./ASSET-LICENSES.md" target="_blank" rel="noopener">查看離線授權與來源</a></p>
       <section class="install-share" aria-labelledby="install-share-title">
         <h3 id="install-share-title">分享與安裝</h3>
