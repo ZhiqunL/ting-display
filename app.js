@@ -24,7 +24,7 @@
   let mode = data.settings.mode, micIntent = false, listening = false, follow = true, pauseReason = null, rollLeftBottom = false;
   let activeEngine = data.settings.engine || 'cloud', fallbackActive = false, engineGeneration = 0, sessionCounter = 0, activeSessionId = null, sessionStartedAt = 0, lastSpeechOutputAt = 0, noOutputSinceAt = 0, lastFinalSequence = 0, agingHintForOutputAt = null;
   let popLayout = { pages: [] }, popIndex = -1, popAnchor = null, popTimer = 0, popSignature = '';
-  let insertReturn = null, editing = -1, idleTimer = 0, idleAt = now(), idleExpired = false, idleReturnHasConversation = false, idleCloseAllowed = false, rotated = false;
+  let insertReturn = null, insertPending = false, editing = -1, idleTimer = 0, idleAt = now(), idleExpired = false, idleReturnHasConversation = false, idleCloseAllowed = false, rotated = false;
   let dictation = null, dictationRestore = false, dictationTarget = null, dictationButton = null, dictationHelp = null, dictationStart = 0, dictationEnd = 0, dictationBase = '', watchdogTimer = 0, interimSince = 0;
   let marqueeFrame = 0, marqueeTime = 0, activeRegistration = null, waitingWorker = null, wakeLock = null, wakeLockRequest = null;
   let noticeTimer = 0, networkProbeTimer = 0, rollProgrammaticTop = null, updateRequested = false, updateReloading = false, presentationDismissed = false, modelInstallController = null;
@@ -47,11 +47,11 @@
     }
     renderState(); networkProbeTimer = setTimeout(waitForNetwork, 5000);
   }
-  function startListening() {
+  function startListening({ userInitiated = false } = {}) {
     if (!micIntent) return;
     if (!el('insert-cover').hidden) { pauseReason = 'insert'; renderState(); return; }
     resetAgingClock();
-    pauseReason = null; voice.start(); renderState();
+    pauseReason = null; voice.start({ userInitiated }); renderState();
   }
   function resetAgingClock() {
     lastSpeechOutputAt = 0; noOutputSinceAt = now(); agingHintForOutputAt = null;
@@ -160,10 +160,9 @@
     get wanted() { return micIntent; },
     get supported() { return data.settings.engine === 'tinyasr' ? !!offlineEngine.AudioContextClass && !!navigator.mediaDevices?.getUserMedia : !!Recognition; },
     get capabilities() { return activeEngine === 'tinyasr' ? offlineEngine.capabilities : Object.freeze({ id: 'cloud', revisableInterim: true, finalRevisions: true }); },
-    start() {
-      fallbackActive = false;
-      activeEngine = data.settings.engine;
-      if (data.settings.engine === 'tinyasr') { offlineEngine.prepareAudioContext().catch(() => {}); startOffline(); return; }
+    start({ userInitiated = false } = {}) {
+      if (userInitiated) fallbackActive = false;
+      if (data.settings.engine === 'tinyasr' || fallbackActive) { activeEngine = 'tinyasr'; offlineEngine.prepareAudioContext().catch(() => {}); startOffline({ fallback: fallbackActive }); return; }
       activeEngine = 'cloud';
       if (!Recognition) { pauseReason = 'engine-error'; setConversationNotice('此環境沒有雲端語音辨識；可在設定下載離線模型。', 0); renderState(); return; }
       if (navigator.onLine === false) { fallbackFromCloud(); return; }
@@ -327,13 +326,13 @@
     renderRoll(); renderPop(); renderMarquee(); renderState();
     el('back-latest').hidden = follow;
   }
-  function enter({ listen = false, phrase = null } = {}) {
+  function enter({ listen = false, phrase = null, userInitiated = false } = {}) {
     presentationDismissed = false; rollLeftBottom = false;
     resetAgingClock();
     el('home').hidden = true; el('conversation').hidden = false;
     if (!history.state?.conversation) history.pushState({ conversation: true }, '');
     log.record('conversation-start', { mode });
-    if (listen && voice.supported) { micIntent = true; startListening(); log.record('mic-on'); }
+    if (listen && voice.supported) { micIntent = true; startListening({ userInitiated }); log.record('mic-on'); }
     render(); resetIdle();
     if (phrase) insert(phrase, 'phrase');
     requestPresentation();
@@ -375,17 +374,21 @@
     const lock = wakeLock; wakeLock = null;
     try { Promise.resolve(lock?.release?.()).catch(() => {}); } catch {}
   }
-  function insert(text, source) {
-    if (!text?.trim()) return;
-    if (!el('conversation').hidden && !insertReturn) {
-      insertReturn = { mode };
-      pauseReason = 'insert';
-      voice.stop('insert');
-    }
-    conversation.insert(text, source); mode = 'pop';
-    el('insert-text').textContent = text.trim(); el('insert-paused').textContent = micIntent ? '已暫停聆聽' : '對話尚未開始聆聽';
-    el('insert-return').textContent = micIntent ? '繼續聆聽' : '返回';
-    el('insert-cover').hidden = false; render(); log.record(source === 'phrase' ? 'insert-phrase' : 'insert-typed', { length: Array.from(text).length, source }); resetIdle();
+  async function insert(text, source) {
+    if (!text?.trim() || insertPending) return;
+    insertPending = true;
+    try {
+      if (!el('conversation').hidden) {
+        if (!insertReturn) insertReturn = { mode };
+        pauseReason = 'insert';
+        if (activeEngine === 'tinyasr') await voice.stop('insert');
+        else if (micIntent) voice.stop('insert');
+      }
+      conversation.insert(text, source); mode = 'pop';
+      el('insert-text').textContent = text.trim(); el('insert-paused').textContent = micIntent ? '已暫停聆聽' : '對話尚未開始聆聽';
+      el('insert-return').textContent = micIntent ? '繼續聆聽' : '返回';
+      el('insert-cover').hidden = false; render(); log.record(source === 'phrase' ? 'insert-phrase' : 'insert-typed', { length: Array.from(text).length, source }); resetIdle();
+    } finally { insertPending = false; }
   }
   function returnInsert() {
     el('insert-cover').hidden = true;
@@ -492,7 +495,7 @@
   el('close-phrases-dialog').onclick = () => el('phrases-dialog').close(); el('add-phrase-btn').onclick = () => editPhrase();
   el('close-editor').onclick = () => el('editor').close(); el('save-phrase').onclick = () => { const text = el('phrase-input').value; if (!validPhrase(text)) { el('phrase-error').textContent = '請輸入非空白句子。'; return; } data.phrases = changePhrases(data.phrases, editing < 0 ? 'add' : 'edit', editing, text); persist(); el('editor').close(); phrasesRender(); };
   el('delete-phrase').onclick = () => { if (editing >= 0) { data.phrases = changePhrases(data.phrases, 'delete', editing); persist(); el('editor').close(); phrasesRender(); } };
-  el('start-voice').onclick = () => { if (!voice.supported) { el('home-notice').textContent = '語音辨識不可用，請使用打字。'; return; } enter({ listen: true }); };
+  el('start-voice').onclick = () => { if (!voice.supported) { el('home-notice').textContent = '語音辨識不可用，請使用打字。'; return; } enter({ listen: true, userInitiated: true }); };
   el('resume-conversation').onclick = () => { presentationDismissed = false; el('conversation').hidden = false; el('home').hidden = true; render(); resetIdle(); requestPresentation(); };
   el('mic-toggle').onclick = () => {
     micIntent = !micIntent;
@@ -501,7 +504,7 @@
       if (dictation) stopDictation(false);
       if (pauseReason === 'insert') { pauseReason = null; el('insert-cover').hidden = true; mode = insertReturn?.mode || mode; insertReturn = null; }
       if (pauseReason === 'background' || pauseReason === 'offline' || pauseReason === 'dictation' || pauseReason === 'engine-error') pauseReason = null;
-      startListening(); log.record('mic-on');
+      startListening({ userInitiated: true }); log.record('mic-on');
     } else { voice.stop('manual'); log.record('mic-off'); }
     render(); resetIdle();
   };

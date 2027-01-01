@@ -27,7 +27,8 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   const values = new Map([['ting-display-v1', JSON.stringify({ version: 4, settingsRevision: 3, phrases: ['示例句'], settings: { mode: 'pop', size: 10, speed: 2, theme: 'light', idleMinutes: 3, railSide: 'right', visibleLines: 3 } })]]);
   globalThis.localStorage = { getItem(key) { return values.get(key) ?? null; }, setItem(key, value) { values.set(key, value); } };
   const locks = []; let wakeRequests = 0;
-  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false, wakeLock: { async request() { wakeRequests++; const lock = { released: false, addEventListener() {}, async release() { this.released = true; } }; locks.push(lock); return lock; } } }, configurable: true });
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false, mediaDevices: { async getUserMedia() { return { getTracks: () => [{ stop() {} }] }; } }, wakeLock: { async request() { wakeRequests++; const lock = { released: false, addEventListener() {}, async release() { this.released = true; } }; locks.push(lock); return lock; } } }, configurable: true });
+  globalThis.AudioContext = class { async resume() {} };
   globalThis.location = { protocol: 'file:', hostname: '' };
   globalThis.fetch = async () => ({ type: 'opaque', ok: false });
   globalThis.history = { state: null, pushState(s) { this.state = s; }, back() {} };
@@ -158,5 +159,46 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   assert.equal(selectionDownloads, 0, 'choosing TinyASR does not download until the explicit readiness action');
   engineChoice.value = 'cloud'; await engineChoice.onchange({ target: engineChoice });
   globalThis.TinyAsrTools.TinyAsrEngine.prototype.install = install;
+  const prototype = globalThis.TinyAsrTools.TinyAsrEngine.prototype;
+  const originalOfflineMethods = { isInstalled: prototype.isInstalled, prepareAudioContext: prototype.prepareAudioContext, load: prototype.load, start: prototype.start, stop: prototype.stop };
+  let offlineEngineRef = null; const offlineStopReasons = [];
+  prototype.isInstalled = async () => true;
+  prototype.prepareAudioContext = async () => true;
+  prototype.load = async () => true;
+  prototype.start = async function (sessionId) { offlineEngineRef = this; this.sessionId = sessionId; this.active = true; this.onState({ state: 'listening' }); return true; };
+  prototype.stop = async function (reason) {
+    offlineStopReasons.push(reason);
+    if (this.active) {
+      await new Promise(resolve => setImmediate(resolve));
+      this.onEvent({ sessionId: this.sessionId, sequence: 2, finals: ['我們下午去高位。'], interim: '', appendOnly: true });
+    }
+    this.active = false;
+  };
+  engineChoice.value = 'tinyasr'; await engineChoice.onchange({ target: engineChoice });
+  get('start-voice').click(); await new Promise(resolve => setImmediate(resolve));
+  assert.ok(offlineEngineRef?.active, 'the offline session starts for the insert ordering fixture');
+  assert.match(get('engine-label').textContent, /TinyASR/, 'the insert fixture is using the offline engine');
+  assert.equal(get('mic-label').textContent, '暫停聆聽', 'the insert fixture has listening intent enabled');
+  offlineEngineRef.onEvent({ sessionId: offlineEngineRef.sessionId, sequence: 1, finals: [], interim: '我們下午。', appendOnly: true });
+  get('open-typing').click(); get('message').value = '打字測試'; get('show').click();
+  assert.equal(offlineStopReasons.length, 1, 'offline insertion stops and awaits TinyASR finish');
+  get('message').value = '重複點擊不應插入'; get('show').click();
+  await new Promise(resolve => setImmediate(resolve));
+  const renderedSegments = get('roll-view').children.map(node => node.textContent).join('|');
+  assert.equal((renderedSegments.match(/我們下午去高位。/g) || []).length, 1, `finish tail appears once: ${renderedSegments}`);
+  assert.ok(renderedSegments.indexOf('我們下午去高位。') < renderedSegments.indexOf('打字測試'), 'finish tail stays before inserted text');
+  assert.equal(renderedSegments.includes('重複點擊不應插入'), false, 'a second insert is ignored while finish is pending');
+  get('insert-return').click(); await new Promise(resolve => setImmediate(resolve));
+  engineChoice.value = 'cloud'; await engineChoice.onchange({ target: engineChoice }); await new Promise(resolve => setImmediate(resolve));
+  globalThis.navigator.onLine = false; windowEvents.offline(); await new Promise(resolve => setImmediate(resolve));
+  assert.match(get('engine-label').textContent, /TinyASR/, 'a downloaded model takes over as cloud fallback');
+  globalThis.document.hidden = true; documentEvents.visibilitychange(); await new Promise(resolve => setImmediate(resolve));
+  globalThis.document.hidden = false; documentEvents.visibilitychange(); await new Promise(resolve => setImmediate(resolve));
+  assert.match(get('engine-label').textContent, /TinyASR/, 'background resume keeps the active offline fallback');
+  globalThis.navigator.onLine = true; windowEvents.online();
+  get('mic-toggle').click(); get('mic-toggle').click(); await new Promise(resolve => setImmediate(resolve));
+  assert.match(get('engine-label').textContent, /雲端語音/, 'only the user start action clears fallback and follows the cloud preference');
+  for (const [name, method] of Object.entries(originalOfflineMethods)) prototype[name] = method;
+  engineChoice.value = 'cloud'; await engineChoice.onchange({ target: engineChoice });
   Date.now = realNow;
 });
