@@ -29,7 +29,7 @@
     constructor({ onState = () => {}, onEvent = () => {}, fetcher = (...args) => globalThis.fetch(...args), cacheApi = globalThis.caches || null, workerFactory = url => new Worker(url), mediaDevices = globalThis.navigator?.mediaDevices, AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext } = {}) {
       this.onState = onState; this.onEvent = onEvent; this.fetcher = fetcher; this.cacheApi = cacheApi; this.workerFactory = workerFactory; this.mediaDevices = mediaDevices; this.AudioContextClass = AudioContextClass;
       this.capabilities = Object.freeze({ id: 'tinyasr', revisableInterim: true, finalRevisions: false, audioFormat: '16kHz mono Float32', language: 'zh-Hant' });
-      this.worker = null; this.pending = new Map(); this.ready = false; this.installed = false; this.loading = null; this.loadPromise = null; this.cancelDownload = null;
+      this.worker = null; this.pending = new Map(); this.ready = false; this.installed = false; this.loading = null; this.loadPromise = null; this.stopPromise = null; this.cancelDownload = null;
       this.stream = null; this.audioContext = null; this.processor = null; this.source = null; this.silence = null;
       this.active = false; this.startToken = 0; this.workerHasSession = false; this.seq = 0; this.sessionId = null; this.committed = ''; this.open = ''; this.tail = ''; this.charCount = 0; this.lastOutputAt = 0;
     }
@@ -202,10 +202,14 @@
       try { this.source?.disconnect(); this.silence?.disconnect(); } catch {}
       this.stream?.getTracks?.().forEach(track => track.stop()); this.stream = this.source = this.processor = this.silence = null;
     }
-    async stop() {
+    stop() {
+      if (this.stopPromise) return this.stopPromise;
       ++this.startToken; this.active = false; this.cleanupAudio();
-      if (this.worker && this.workerHasSession) { const stopped = this.waitFor('stopped'); this.worker.postMessage({ type: 'stop' }); await stopped.catch(() => {}); this.workerHasSession = false; }
-      this.onState({ state: 'stopped' });
+      this.stopPromise = (async () => {
+        if (this.worker && this.workerHasSession) { const stopped = this.waitFor('stopped'); this.worker.postMessage({ type: 'stop' }); await stopped.catch(() => {}); this.workerHasSession = false; }
+        this.onState({ state: 'stopped' });
+      })().finally(() => { this.stopPromise = null; });
+      return this.stopPromise;
     }
     async close() { await this.stop(); this.worker?.terminate(); this.worker = null; this.ready = false; }
   }

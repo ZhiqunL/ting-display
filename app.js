@@ -378,11 +378,13 @@
     if (!text?.trim() || insertPending) return;
     insertPending = true;
     try {
-      if (!el('conversation').hidden) {
+      const insertingIntoConversation = !el('conversation').hidden;
+      if (insertingIntoConversation) {
         if (!insertReturn) insertReturn = { mode };
         pauseReason = 'insert';
         if (activeEngine === 'tinyasr') await voice.stop('insert');
         else if (micIntent) voice.stop('insert');
+        if (el('conversation').hidden) return;
       }
       conversation.insert(text, source); mode = 'pop';
       el('insert-text').textContent = text.trim(); el('insert-paused').textContent = micIntent ? '已暫停聆聽' : '對話尚未開始聆聽';

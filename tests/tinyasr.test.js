@@ -121,6 +121,21 @@ test('TinyASR finish commit is delivered before stopped resolves', async () => {
   assert.deepEqual(events.map(event => event.finals), [['尾段']]);
 });
 
+test('concurrent TinyASR stops share one worker stop and settle together', async () => {
+  let stopMessages = 0;
+  const worker = { postMessage(message) {
+    if (message.type === 'stop') { stopMessages++; setImmediate(() => this.onmessage({ data: { type: 'stopped' } })); }
+  }, terminate() {} };
+  const engine = new TinyAsrEngine({ cacheApi: null });
+  engine.worker = worker; engine.workerHasSession = true; engine.sessionId = 4; worker.onmessage = event => engine.onMessage(event);
+  const first = engine.stop(), second = engine.stop();
+  assert.equal(first, second, 'concurrent callers receive the shared stop promise');
+  await Promise.all([first, second]);
+  assert.equal(stopMessages, 1, 'only one worker stop is posted');
+  assert.equal(engine.workerHasSession, false);
+  assert.equal(engine.stopPromise, null);
+});
+
 test('model installation validates bytes before cache commit and reuses verified assets', async () => {
   const stores = new Map(), fetches = [];
   const cacheApi = {
