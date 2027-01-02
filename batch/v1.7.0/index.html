@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fcfaf4">
+  <meta name="description" content="面對面交談的大字展示工具">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <title>聽無來看覓</title>
+</head>
+<body>
+  <div id="safe-area-probe" aria-hidden="true"></div>
+  <main id="home">
+    <header class="home-head">
+      <div class="home-brand"><span aria-hidden="true">◉</span><div><h1>聽無來看覓</h1><p>面對面交談的大字展示</p></div></div>
+      <button id="open-settings" class="gear">⚙ 設定</button>
+    </header>
+    <section class="home-start">
+      <button id="start-voice" class="hero-voice"><span class="mic-symbol" aria-hidden="true">🎙</span><span id="start-voice-label">開始講話</span></button>
+      <button id="resume-conversation" class="resume-home" hidden>繼續對話</button>
+      <p id="home-notice" role="status" aria-live="polite"></p>
+    </section>
+    <nav class="home-actions" aria-label="其他輸入方式">
+      <button id="open-typing"><span aria-hidden="true">⌨</span> 打字</button>
+      <button id="open-phrase-list"><span aria-hidden="true">☷</span> 常用句</button>
+    </nav>
+    <button id="update-app" hidden>有新版可用，更新</button>
+    <footer>對話只保留在本次開啟期間。<span id="app-version"></span></footer>
+  </main>
+
+  <dialog id="typing-dialog" aria-labelledby="typing-title">
+    <div class="dialog-head"><button id="close-typing">← 返回</button><h2 id="typing-title">打字展示</h2></div>
+    <p id="typing-help" class="helper">送出文字會暫停收音並以插播頁展示。</p>
+    <label for="message">輸入要展示的文字</label>
+    <textarea id="message" rows="4" maxlength="50000" placeholder="在這裡輸入文字"></textarea>
+    <div class="dialog-actions"><button id="type-dictate">🎤 聽寫填入</button><button id="show" class="primary" disabled>插播文字</button></div>
+  </dialog>
+
+  <dialog id="phrases-dialog" aria-labelledby="phrase-title">
+    <div class="dialog-head"><button id="close-phrases-dialog">← 返回</button><h2 id="phrase-title">常用句</h2><button id="add-phrase-btn" class="primary">＋ 新增</button></div>
+    <p class="helper">點一句就以插播頁展示。</p>
+    <div id="phrases" class="phrase-list"></div>
+  </dialog>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="dialog-head"><button id="close-editor">← 返回</button><h2 id="editor-title">新增常用句</h2></div>
+    <label for="phrase-input">句子內容</label>
+    <textarea id="phrase-input" rows="3" maxlength="50000"></textarea>
+    <div class="dialog-actions"><button id="phrase-dictate">🎤 聽寫填入</button></div>
+    <p id="phrase-error" class="notice" role="status"></p>
+    <div class="dialog-actions"><button id="delete-phrase" class="danger" hidden>刪除此句</button><button id="save-phrase" class="primary">儲存</button></div>
+  </dialog>
+
+  <dialog id="settings">
+    <div class="dialog-head"><button id="close-settings">← 返回</button><h2>設定</h2></div>
+    <p id="settings-notice" class="notice" role="status" aria-live="polite"></p>
+    <div class="settings-grid">
+      <label>語音引擎
+        <select id="speech-engine"><option value="cloud">雲端語音辨識（預設）</option><option value="tinyasr">TinyASR 離線辨識</option></select>
+      </label>
+      <p id="engine-disclosure" class="helper"></p>
+      <p id="model-status" class="helper" role="status" aria-live="polite">TinyASR 模型尚未檢查。</p>
+      <div class="engine-actions"><button id="check-offline-ready">下載並檢查離線就緒</button><button id="cancel-model-download" hidden>取消下載</button><button id="remove-offline-model">刪除離線模型</button></div>
+      <p class="helper">離線辨識不會把收音或文字送到雲端。下載模型時，部署網站可看到下載要求的 IP 位址。<a href="./ASSET-LICENSES.md" target="_blank" rel="noopener">查看離線授權與來源</a></p>
+      <section class="install-share" aria-labelledby="install-share-title">
+        <h3 id="install-share-title">分享與安裝</h3>
+        <div class="install-share-row"><img src="./install-qr.svg" width="144" height="144" alt="聽無來看覓安裝網址 QR code"><div class="install-share-actions"><button id="share-install-link">分享連結</button><button id="copy-install-link">複製連結</button></div></div>
+        <a id="install-link" href="https://zhiqunl.github.io/ting-display/batch/v1.7.0/">https://zhiqunl.github.io/ting-display/batch/v1.7.0/</a>
+        <p id="install-share-notice" class="helper" role="status" aria-live="polite"></p>
+        <details><summary>iPhone 加入主畫面</summary><ol class="install-steps"><li><b class="install-step-icon" aria-hidden="true">◉</b>先在 Safari 開啟上方 QR code 或分享連結。</li><li><b class="install-step-icon" aria-hidden="true">↥</b>點底部「分享」圖示。</li><li><b class="install-step-icon" aria-hidden="true">＋</b>向下選「加入主畫面」，再點「加入」。</li><li><b class="install-step-icon" aria-hidden="true">⌂</b>從主畫面開啟 App，再到語音引擎選 TinyASR 下載模型。</li></ol></details>
+      </section>
+      <label>預設字級
+        <select id="size"><option value="10">最小</option><option value="8">小</option><option value="6">中</option><option value="5">大</option><option value="4">最大</option></select>
+      </label>
+      <label>顯示行數
+        <select id="visible-lines"><option value="2">2 行</option><option value="3">3 行</option><option value="4">4 行</option></select>
+      </label>
+      <label>配色
+        <select id="theme"><option value="light">米白底深字</option><option value="dark">深灰底柔白字</option></select>
+      </label>
+      <label>跑馬燈速度
+        <select id="speed"><option value="1">慢</option><option value="2">較慢</option><option value="3">正常</option><option value="4">較快</option><option value="5">快</option></select>
+      </label>
+      <label>閒置逾時
+        <select id="idle-minutes"><option value="5">5 分鐘</option><option value="15">15 分鐘</option><option value="30">30 分鐘</option><option value="0">保持喚醒</option></select>
+      </label>
+      <details class="advanced-settings"><summary>測試工具</summary><label class="checkbox-label"><input id="test-fast-mode" type="checkbox">加速閒置逾時</label></details>
+      <details class="advanced-settings"><summary>版面診斷</summary><button id="layout-diagnostic">複製畫面量測</button><textarea id="diagnostic-output" rows="5" readonly hidden></textarea></details>
+      <div class="settings-footer"><span id="settings-version"></span><button id="check-update">檢查更新</button></div>
+    </div>
+  </dialog>
+
+  <main id="conversation" class="rail-right" hidden aria-label="對話展示">
+    <header class="conversation-header">
+      <span class="conversation-title">聽無來看覓</span>
+      <span id="engine-label" class="engine-label">雲端語音</span>
+      <span id="listening-state" class="listen-state" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="listening-label">已暫停</span></span>
+      <span id="conversation-notice" class="conversation-notice" role="status" aria-live="polite"></span>
+      <button id="restart-listening" class="restart-hint" hidden>聽不到字？點這裡重新聆聽</button>
+      <button id="restore-presentation" hidden>點一下恢復橫屏</button>
+    </header>
+    <div class="conversation-layout">
+      <section id="reader" class="reader" aria-label="對話內容">
+        <div id="roll-view" class="reading-view roll-view"></div>
+        <section id="pop-view" class="reading-view pop-view" hidden aria-label="整頁展示">
+          <div id="pop-context" class="pop-context" hidden></div>
+          <div id="pop-body" class="pop-body"></div>
+          <div class="pop-pagination"><button id="pop-prev" aria-label="上一頁">‹</button><span id="pop-page-number"></span><button id="pop-next" aria-label="下一頁">›</button></div>
+        </section>
+        <div id="marquee-view" class="reading-view marquee-view" hidden><div id="marquee-track" class="marquee-track"></div></div>
+        <button id="back-latest" class="back-latest" hidden>後面有新內容 · 回到最新</button>
+        <section id="insert-cover" class="insert-cover" hidden aria-label="插播內容">
+          <span id="insert-paused" class="paused-label">已暫停聆聽</span>
+          <div id="insert-text" class="insert-text"></div>
+          <div class="insert-actions"><button id="insert-add-phrase">＋ 新增至常用句</button><button id="insert-return" class="primary">繼續聆聽</button></div>
+        </section>
+      </section>
+      <nav id="control-rail" class="control-rail" aria-label="常駐對話控制">
+        <button id="mic-toggle" class="rail-button"><span aria-hidden="true">🎙</span><span id="mic-label">開始聆聽</span></button>
+        <button id="rail-phrases" class="rail-button"><span aria-hidden="true">☷</span><span>常用句</span></button>
+        <button id="rail-typing" class="rail-button"><span aria-hidden="true">⌨</span><span>打字</span></button>
+        <button id="mode-toggle" class="rail-button"><span aria-hidden="true">▤</span><span id="mode-label">roll-up</span></button>
+        <button id="more-toggle" class="rail-button"><span aria-hidden="true">•••</span><span>更多</span></button>
+      </nav>
+    </div>
+    <section id="more-panel" class="more-panel" hidden aria-label="更多設定">
+      <div class="dialog-head"><h2>更多</h2><button id="close-more">← 返回</button></div>
+      <label class="control-label">字級五檔</label>
+      <div id="font-controls" class="font-controls"></div>
+      <label class="control-label" for="conversation-theme">配色</label>
+      <select id="conversation-theme"><option value="light">米白底深字</option><option value="dark">深灰底柔白字</option></select>
+      <label class="control-label" for="conversation-speed">跑馬燈速度</label>
+      <select id="conversation-speed"><option value="1">慢</option><option value="2">較慢</option><option value="3">正常</option><option value="4">較快</option><option value="5">快</option></select>
+      <button id="swap-rail">控制列換到左側</button>
+      <button id="orientation-toggle">切換直屏／橫屏</button>
+      <button id="flip-reading">翻轉展示 180°</button>
+      <button id="export-log">匯出 LOG</button>
+      <button id="end-dialog-open" class="danger">結束對話</button>
+    </section>
+    <dialog id="end-dialog">
+      <div class="dialog-head"><h2>結束對話？</h2></div>
+      <p>結束後會清除這段對話的記憶體內容。沒有自動備份。</p>
+      <div class="dialog-actions"><button id="keep-dialog" class="primary">繼續對話</button><button id="confirm-end" class="danger">結束並清除</button></div>
+    </dialog>
+  </main>
+
+  <dialog id="idle-cover" class="idle-cover" aria-label="閒置逾時">
+    <h2>閒置逾時</h2>
+    <p id="idle-cover-message">是否接續這段對話，或開新對話？</p>
+    <div class="dialog-actions"><button id="idle-continue" class="primary">接續對話</button><button id="idle-new" class="danger">開新對話</button></div>
+  </dialog>
+
+  <script defer src="./version.js"></script>
+  <script defer src="./core.js"></script>
+  <script defer src="./conversation.js"></script>
+  <script defer src="./modes.js"></script>
+  <script defer src="./log.js"></script>
+  <script defer src="./display-tools.js"></script>
+  <script defer src="./speech.js"></script>
+  <script defer src="./tinyasr-engine.js"></script>
+  <script defer src="./test-mode.js"></script>
+  <script defer src="./app.js"></script>
+</body>
+</html>
