@@ -500,6 +500,7 @@
   el('start-voice').onclick = () => { if (!voice.supported) { el('home-notice').textContent = '語音辨識不可用，請使用打字。'; return; } enter({ listen: true, userInitiated: true }); };
   el('resume-conversation').onclick = () => { presentationDismissed = false; el('conversation').hidden = false; el('home').hidden = true; render(); resetIdle(); requestPresentation(); };
   el('mic-toggle').onclick = () => {
+    if (insertPending && !micIntent) { renderState(); return; }
     micIntent = !micIntent;
     if (micIntent) {
       resetAgingClock();

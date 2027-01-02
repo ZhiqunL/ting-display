@@ -133,6 +133,11 @@
     }
     async start(sessionId) {
       if (this.active) await this.stop();
+      else if (this.stopPromise) {
+        const stopToken = this.startToken;
+        await this.stopPromise;
+        if (stopToken !== this.startToken) throw new DOMException('離線聆聽已取消。', 'AbortError');
+      }
       const token = ++this.startToken;
       const ensureCurrent = () => { if (token !== this.startToken) throw new DOMException('離線聆聽已取消。', 'AbortError'); };
       await this.load();
@@ -203,8 +208,8 @@
       this.stream?.getTracks?.().forEach(track => track.stop()); this.stream = this.source = this.processor = this.silence = null;
     }
     stop() {
-      if (this.stopPromise) return this.stopPromise;
       ++this.startToken; this.active = false; this.cleanupAudio();
+      if (this.stopPromise) return this.stopPromise;
       this.stopPromise = (async () => {
         if (this.worker && this.workerHasSession) { const stopped = this.waitFor('stopped'); this.worker.postMessage({ type: 'stop' }); await stopped.catch(() => {}); this.workerHasSession = false; }
         this.onState({ state: 'stopped' });

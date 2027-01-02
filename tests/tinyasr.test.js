@@ -136,6 +136,39 @@ test('concurrent TinyASR stops share one worker stop and settle together', async
   assert.equal(engine.stopPromise, null);
 });
 
+test('repeated stop cancels a start pending behind stop at 150, 300, and 500 ms', async () => {
+  for (const interval of [150, 300, 500]) {
+    let stopMessages = 0, mediaCalls = 0, trackStops = 0;
+    const stream = { getTracks: () => [{ stop() { trackStops++; } }] };
+    const mediaDevices = { async getUserMedia() { mediaCalls++; return stream; } };
+    class AudioContextMock {
+      constructor() { this.sampleRate = 16000; this.destination = {}; }
+      async resume() {}
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+      createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
+      createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+    }
+    const worker = { postMessage(message) {
+      if (message.type === 'start') queueMicrotask(() => this.onmessage({ data: { type: 'started' } }));
+      if (message.type === 'stop') { stopMessages++; setTimeout(() => this.onmessage({ data: { type: 'stopped' } }), 700); }
+    }, terminate() {} };
+    const engine = new TinyAsrEngine({ cacheApi: null, mediaDevices, AudioContextClass: AudioContextMock });
+    engine.ready = true; engine.worker = worker; worker.onmessage = event => engine.onMessage(event);
+    await engine.start(20);
+    const firstStop = engine.stop();
+    const starting = engine.start(21);
+    await new Promise(resolve => setTimeout(resolve, interval));
+    const secondStop = engine.stop();
+    assert.equal(firstStop, secondStop, `${interval} ms: stops share the in-flight worker wait`);
+    assert.ok(trackStops >= 1, `${interval} ms: every stop closes the current microphone track`);
+    await assert.rejects(starting, { name: 'AbortError' });
+    await Promise.all([firstStop, secondStop]);
+    assert.equal(mediaCalls, 1, `${interval} ms: cancelled start never acquires another microphone`);
+    assert.equal(engine.active, false);
+    assert.equal(stopMessages, 1);
+  }
+});
+
 test('model installation validates bytes before cache commit and reuses verified assets', async () => {
   const stores = new Map(), fetches = [];
   const cacheApi = {

@@ -191,10 +191,12 @@ test('新版介面以對話句段驅動模式切換與文字插播', async () =>
   get('insert-return').click(); await new Promise(resolve => setImmediate(resolve));
   get('open-typing').click(); get('message').value = '暫停期間仍要插播'; get('show').click();
   get('mic-toggle').click();
+  get('mic-toggle').click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(get('insert-cover').hidden, false, 'pausing during finish wait still opens the insert page');
   assert.equal(get('insert-text').textContent, '暫停期間仍要插播');
   assert.equal(get('listening-label').textContent, '已暫停', 'pause remains visible while the insert is pending');
+  assert.equal(offlineEngineRef.active, false, 'start is ignored while the pending insert page is still waiting');
   get('insert-return').click(); await new Promise(resolve => setImmediate(resolve));
   get('open-typing').click(); get('message').value = '結束後不可冒出'; get('show').click();
   get('end-dialog-open').click(); get('confirm-end').click();
